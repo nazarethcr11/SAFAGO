@@ -56,7 +56,12 @@ export function ChatInterface() {
           <div className="max-w-3xl mx-auto px-4 py-6 flex flex-col gap-6">
             <AnimatePresence initial={false}>
               {messages.map((message) => (
-                <ChatMessage key={message.id} message={message} />
+                <ChatMessage
+                  key={message.id}
+                  message={message}
+                  onSend={sendUserMessage}
+                  disabled={isLoading}
+                />
               ))}
             </AnimatePresence>
             <div ref={bottomRef} />

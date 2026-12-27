@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { DestinationCard } from '@/components/chat/DestinationCard';
 import type { Destination } from '@/types';
 
@@ -57,5 +57,25 @@ describe('DestinationCard — botón TripAdvisor', () => {
     expect(screen.getByText('playa')).toBeInTheDocument();
     expect(screen.getByText('yoga')).toBeInTheDocument();
     expect(screen.getByText('surf')).toBeInTheDocument();
+  });
+});
+
+describe('DestinationCard — botones del chat', () => {
+  it('envían el mensaje con el nombre del destino', () => {
+    const onSend = vi.fn();
+    render(<DestinationCard destination={mockDestination} onSend={onSend} />);
+    fireEvent.click(screen.getByRole('button', { name: /más información de bali/i }));
+    fireEvent.click(screen.getByRole('button', { name: /elegir destino: bali/i }));
+    expect(onSend.mock.calls).toEqual([['Ver más información de Bali'], ['Elijo Bali']]);
+  });
+
+  it('se desactivan mientras se espera una respuesta', () => {
+    render(<DestinationCard destination={mockDestination} onSend={vi.fn()} disabled />);
+    screen.getAllByRole('button').forEach((button) => expect(button).toBeDisabled());
+  });
+
+  it('junto a los vuelos ya no ofrece elegir', () => {
+    render(<DestinationCard destination={mockDestination} onSend={vi.fn()} chosen />);
+    expect(screen.queryByRole('button', { name: /elegir/i })).toBeNull();
   });
 });

@@ -1,6 +1,8 @@
 import OpenAI from 'openai';
 import { ConversationState, ChatResponse, MessageHistoryItem } from '@/types';
 import { buildSystemPrompt } from './systemPrompt';
+import { infoMessage, parseInfoRequest } from '@/lib/destinationMessages';
+import { buildDetailsPrompt, findShownDestination, parseDetails } from './destinationDetails';
 import { parseAiResponse } from './parseAiResponse';
 import { applyHardConstraintFilter } from './hardConstraintFilter';
 import { FlightParamError, FlightServiceError } from './flightSearch';
@@ -91,11 +93,47 @@ function assistantUnavailable(state: ConversationState): ChatResponse {
 
 /** Motor de ejemplo para desarrollar sin claves. Nunca se usa en producción. */
 async function demoResponse(message: string, state: ConversationState): Promise<ChatResponse> {
+  if (parseInfoRequest(message)) {
+    return {
+      type: 'text',
+      content: '🧪 **Modo demostración:** la ficha del destino necesita OPENAI_API_KEY.',
+      conversationState: state,
+    };
+  }
   const { response, newState } = await getMockResponse(message, state);
   const content = response.flights?.length
     ? `🧪 **Modo demostración:** estos vuelos son de ejemplo, no reales.\n\n${response.content}`
     : response.content;
   return { ...response, content, conversationState: newState };
+}
+
+// ── Ficha de un destino ───────────────────────────────────────────────────────
+
+/** Pedir información no elige el destino: el estado se conserva. */
+async function describeDestination(
+  requested: string,
+  state: ConversationState
+): Promise<ChatResponse> {
+  const shown = findShownDestination(requested, state);
+  const name = shown?.name ?? requested;
+  const country = shown?.country ?? '';
+
+  const completion = await getOpenAI().chat.completions.create({
+    model: 'gpt-4o-mini',
+    messages: [{ role: 'user', content: buildDetailsPrompt(name, country, state) }],
+    temperature: 0.3,
+    max_tokens: 900,
+    response_format: { type: 'json_object' },
+  });
+  const details = parseDetails(completion.choices[0]?.message?.content ?? '', name, country);
+  return {
+    type: 'details',
+    content: details.summary,
+    details,
+    recommendations: [],
+    flights: [],
+    conversationState: { ...state, turnCount: state.turnCount + 1 },
+  };
 }
 
 // ── Main pipeline ─────────────────────────────────────────────────────────────
@@ -123,6 +161,12 @@ export async function runConversationPipeline(
   }
 
   try {
+    const requested = parseInfoRequest(message);
+    // Escrito a mano solo cuenta si el destino ya se mostró ("más información sobre visas" no).
+    if (requested && (message.trim() === infoMessage(requested) || findShownDestination(requested, state))) {
+      return await describeDestination(requested, state);
+    }
+
     // ── Step 1: call the LLM ─────────────────────────────────────────────────
     const rawText = await callOpenAI(message, state, history);
 

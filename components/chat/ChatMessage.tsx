@@ -5,11 +5,15 @@ import { AlertCircle } from 'lucide-react';
 import { Message } from '@/types';
 import { TypingIndicator } from './TypingIndicator';
 import { DestinationCard } from './DestinationCard';
+import { DestinationDetailsCard } from './DestinationDetailsCard';
 import { FlightCard } from './FlightCard';
 import { cn } from '@/lib/utils';
 
 interface ChatMessageProps {
   message: Message;
+  /** Envía un mensaje del usuario desde los botones de las tarjetas. */
+  onSend?: (message: string) => void;
+  disabled?: boolean;
 }
 
 function renderContent(text: string) {
@@ -22,7 +26,7 @@ function renderContent(text: string) {
   });
 }
 
-export function ChatMessage({ message }: ChatMessageProps) {
+export function ChatMessage({ message, onSend, disabled }: ChatMessageProps) {
   if (message.isLoading) {
     return <TypingIndicator variant={message.loadingVariant} />;
   }
@@ -69,9 +73,19 @@ export function ChatMessage({ message }: ChatMessageProps) {
         {message.recommendations && message.recommendations.length > 0 && (
           <div className="flex gap-3 overflow-x-auto pb-2 max-w-full">
             {message.recommendations.map((dest) => (
-              <DestinationCard key={dest.id} destination={dest} />
+              <DestinationCard
+                key={dest.id}
+                destination={dest}
+                onSend={onSend}
+                disabled={disabled}
+                chosen={Boolean(message.flights?.length)}
+              />
             ))}
           </div>
+        )}
+
+        {message.details && (
+          <DestinationDetailsCard details={message.details} onSend={onSend} disabled={disabled} />
         )}
 
         {/* Flight Cards */}

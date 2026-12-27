@@ -1,5 +1,5 @@
 export type MessageRole = 'user' | 'assistant';
-export type MessageType = 'text' | 'destinations' | 'flights' | 'question' | 'error';
+export type MessageType = 'text' | 'destinations' | 'flights' | 'question' | 'details' | 'error';
 
 export type ConversationStage =
   | 'discovery'
@@ -51,6 +51,18 @@ export interface Destination {
   imageUrl: string;
   description: string;
   rating?: number;
+}
+
+/** Ficha que ayuda a decidir. Los costos son estimaciones de la IA, sin vuelos. */
+export interface DestinationDetails {
+  name: string;
+  country: string;
+  summary: string;
+  pros: string[];
+  cons: string[];
+  bestMonths: string;
+  avoidMonths: string;
+  costs: { item: string; range: string }[];
 }
 
 export interface FlightSegment {
@@ -114,6 +126,7 @@ export interface Message {
   type?: MessageType;
   recommendations?: Destination[];
   flights?: Flight[];
+  details?: DestinationDetails;
   isLoading?: boolean;
   loadingVariant?: 'thinking' | 'searching_flights';
 }
@@ -135,6 +148,7 @@ export interface ChatResponse {
   content: string;
   recommendations?: Destination[];
   flights?: Flight[];
+  details?: DestinationDetails;
   conversationState?: ConversationState;
 }
 

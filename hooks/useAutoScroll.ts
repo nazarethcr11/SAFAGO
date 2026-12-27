@@ -5,7 +5,10 @@ export function useAutoScroll(messages: Message[]) {
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    // Una ficha es larga: se muestra desde el principio, no desde el final.
+    const showFromStart = Boolean(messages[messages.length - 1]?.details);
+    const target = showFromStart ? bottomRef.current?.previousElementSibling : bottomRef.current;
+    target?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
   return bottomRef;

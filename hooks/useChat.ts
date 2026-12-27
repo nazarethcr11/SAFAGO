@@ -75,6 +75,7 @@ export function useChat() {
           type: response.type,
           recommendations: response.recommendations,
           flights: response.flights,
+          details: response.details,
         });
 
         if (response.conversationState) {
