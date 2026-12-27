@@ -16,7 +16,7 @@ La conversación y los vuelos son reales; la espera entre mensajes está acortad
 
 | Recomendar destinos | Ver pros, contras, meses y costos | Buscar vuelos |
 | --- | --- | --- |
-| ![Tarjetas con destinos de ski en Noruega](docs/images/destinos.jpg) | ![Ficha de Hemsedal con puntos a favor, en contra y mejores meses](docs/images/ficha.jpg) | ![Vuelos de Lima a Trondheim con escalas y precio](docs/images/vuelos.jpg) |
+| ![Tarjetas con destinos de ski en Noruega](docs/images/destinos.jpg) | ![Ficha de Hemsedal con puntos a favor, en contra y mejores meses](docs/images/ficha.jpg) | ![Vuelos de Lima a Oslo con escalas y precio](docs/images/vuelos.jpg) |
 
 - Entiende el tipo de viaje, la región, el clima y el presupuesto a partir de mensajes normales.
 - Recuerda lo que ya dijiste y no mezcla regiones: si pides Asia, no propone Europa.
