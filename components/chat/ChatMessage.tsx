@@ -52,7 +52,7 @@ export function ChatMessage({ message }: ChatMessageProps) {
         {message.content && (
           <div
             className={cn(
-              'rounded-2xl px-4 py-3 text-sm leading-relaxed',
+              'rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-line',
               isUser
                 ? 'bg-brand-600 text-white rounded-tr-sm'
                 : isError

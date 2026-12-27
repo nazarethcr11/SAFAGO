@@ -1,205 +1,131 @@
-# SAFAGO — Plataforma de Recomendación Turística con IA
+![Página de inicio de SAFAGO](docs/images/inicio.jpg)
 
-SAFAGO es una plataforma web que usa inteligencia artificial para recomendar destinos turísticos personalizados y buscar vuelos en tiempo real mediante conversación natural.
+# SAFAGO
 
-## Stack tecnológico
+Asistente de viajes con IA. Le cuentas qué te apetece, te recomienda destinos y busca vuelos reales, todo en una conversación.
 
-- **Framework**: Next.js 14 (App Router)
-- **UI**: React + TypeScript + TailwindCSS
-- **Animaciones**: Framer Motion
-- **Estado**: Zustand
-- **HTTP**: Axios
-- **Backend IA**: N8N + Google Gemini
-- **Vuelos**: SerpAPI (Google Flights)
-- **Deploy**: Vercel
+**[Probar SAFAGO](https://safago-lilac.vercel.app)** · [Demo](#demo) · [Cómo funciona](#cómo-funciona) · [Decisiones técnicas](#decisiones-técnicas) · [Ejecutar el proyecto](#ejecutar-el-proyecto)
 
-## Arquitectura
+## Demo
 
+![Conversación en SAFAGO: esquiar en Noruega, elegir Oppdal y ver vuelos desde Lima](docs/images/demo.gif)
+
+La conversación y los vuelos son reales; la espera entre mensajes está acortada. Los precios son los del día de la grabación.
+
+## Qué puede hacer
+
+| Recomendar destinos | Buscar vuelos |
+|:---:|:---:|
+| ![Tarjetas con destinos de ski en Noruega](docs/images/destinos.jpg) | ![Vuelos de Lima a Trondheim con escalas y precio](docs/images/vuelos.jpg) |
+
+- Entiende el tipo de viaje, la región, el clima y el presupuesto a partir de mensajes normales.
+- Recuerda lo que ya dijiste y no mezcla regiones: si pides Asia, no propone Europa.
+- Muestra vuelos de Google Flights con escalas, duración, aerolínea y un enlace para revisarlos.
+- Enlaza las reseñas de cada destino en Tripadvisor.
+
+No vende pasajes ni pide registro.
+
+## Cómo funciona
+
+```mermaid
+sequenceDiagram
+    actor Viajero
+    participant Chat as Chat (React)
+    participant API as API (Next.js)
+    participant IA as GPT-4o mini
+    participant Vuelos as Google Flights (SerpAPI)
+
+    Viajero->>Chat: Escribe un mensaje
+    Chat->>API: Mensaje y estado de la conversación
+    API->>IA: Instrucciones, historial y preferencias
+    IA-->>API: Respuesta en JSON
+    API->>API: Valida región, fechas y aeropuerto
+    opt Hay origen, destino y fechas
+        API->>Vuelos: Busca vuelos
+        Vuelos-->>API: Opciones y precios
+    end
+    API-->>Chat: Texto, destinos o vuelos
 ```
-safago/
-├── app/                    # Next.js App Router
-│   ├── page.tsx            # Landing page
-│   ├── chat/page.tsx       # Chat interface
-│   └── api/chat/route.ts   # Proxy → N8N webhook
-├── components/
-│   ├── ui/                 # Button, Badge, LoadingDots
-│   ├── landing/            # Navbar, Hero, HowItWorks, Benefits, Footer
-│   └── chat/               # ChatInterface, ChatMessage, ChatInput, cards
-├── features/               # Lógica de negocio
-├── services/               # chatService.ts (HTTP calls)
-├── hooks/                  # useChat, useAutoScroll
-├── store/                  # chatStore.ts (Zustand)
-├── types/                  # TypeScript types globales
-├── lib/                    # utils.ts, mockResponses.ts
-└── utils/                  # constants.ts, formatters.ts
-```
 
-## Flujo de datos
+La conversación avanza por fases: descubrir gustos, afinar, elegir destino, fijar fechas y buscar vuelos. El navegador guarda el estado mientras la página está abierta; el servidor no guarda conversaciones.
 
-```
-Usuario → Chat UI
-         → POST /api/chat (Next.js)
-            → N8N Webhook (POST)
-               → Google Gemini (extrae intención + detalles)
-               → SerpAPI/Google Flights (si info completa)
-               → JSON response
-            → Frontend renderiza mensajes + cards
-```
+## Decisiones técnicas
 
-## Configuración rápida
+- **El código comprueba lo que dice la IA.** El modelo propone y el servidor valida. Así se evitan errores como buscar fechas que ya pasaron o usar códigos de aeropuerto inventados.
+- **Destinos sin aeropuerto.** Oppdal o Zermatt se buscan por el aeropuerto más práctico, y el chat avisa de que el último tramo es por tierra. Si un destino desconocido no da resultados, se prueba una vez con otro aeropuerto.
+- **Imágenes elegidas a mano.** El servidor asigna las fotos desde una lista propia, porque el modelo inventaba direcciones que no existían.
+- **Errores claros.** Si la IA o el buscador fallan, el chat lo dice. En producción nunca muestra datos de ejemplo.
+- **Claves en el servidor.** El navegador solo habla con `/api/chat`; las claves de OpenAI y SerpAPI no salen de ahí.
 
-### 1. Clonar e instalar
+La primera versión usaba un flujo de n8n con Gemini. Ahora todo corre en Next.js, con menos servicios que mantener y pruebas automáticas. El flujo antiguo se conserva en [`docs/n8n-archive`](docs/n8n-archive).
+
+## Tecnologías
+
+| Área | Herramientas |
+|---|---|
+| Web | Next.js 16 (App Router), React 18, TypeScript |
+| Interfaz | Tailwind CSS, Framer Motion, Zustand |
+| IA | OpenAI GPT-4o mini con respuestas en JSON |
+| Vuelos | Google Flights a través de SerpAPI |
+| Pruebas | Vitest y Testing Library |
+| Publicación | Vercel |
+
+## Ejecutar el proyecto
+
+Necesitas Node.js 20.9 o posterior.
 
 ```bash
-git clone <tu-repo>
-cd safago
+git clone https://github.com/nazarethcr11/SAFAGO.git
+cd SAFAGO
 npm install
-```
-
-### 2. Variables de entorno
-
-```bash
-cp .env.local.example .env.local
-```
-
-Edita `.env.local`:
-
-```env
-# URL del webhook de N8N (ver sección N8N más abajo)
-N8N_WEBHOOK_URL=https://tu-n8n.com/webhook/safago-chat
-
-# URL pública (para producción)
-NEXT_PUBLIC_APP_URL=https://tu-dominio.com
-```
-
-### 3. Ejecutar en desarrollo
-
-```bash
 npm run dev
 ```
 
-Sin `N8N_WEBHOOK_URL` configurado, la app usa respuestas mock para desarrollo.
+Abre [http://localhost:3000](http://localhost:3000). Sin claves funciona en modo demostración, con vuelos de ejemplo etiquetados como tales.
 
-## Configuración de N8N
+Para usar la IA y los vuelos reales, copia `.env.local.example` como `.env.local` y completa:
 
-### Importar el workflow
+| Variable | Para qué sirve |
+|---|---|
+| `OPENAI_API_KEY` | Conversación y recomendaciones |
+| `SERPAPI_KEY` | Búsqueda de vuelos |
 
-1. Abre N8N → Importar workflow
-2. Selecciona `n8n-workflow.json`
-3. Configura las credenciales:
-   - **Google Gemini**: Agrega tu API key de Google AI Studio
-   - **SerpAPI**: Agrega tu API key de SerpAPI (guárdala como variable de entorno `SERPAPI_KEY`)
+En Vercel, añade las mismas variables en **Settings → Environment Variables**. Las dos son servicios con límite de uso o costo.
 
-### Variables de entorno en N8N
-
-En N8N, ve a Settings → Variables y agrega:
-
-```
-SERPAPI_KEY = tu_api_key_de_serpapi
-```
-
-### Activar el webhook
-
-1. Activa el workflow
-2. Copia la URL del nodo "Webhook" (formato: `https://tu-n8n.com/webhook/safago-chat`)
-3. Pégala en `N8N_WEBHOOK_URL` de tu `.env.local`
-
-### Estructura del request/response
-
-**Request (Frontend → N8N):**
-```json
-{
-  "message": "Quiero ir a Cancún en agosto para 2 personas",
-  "sessionId": "uuid-de-sesion"
-}
-```
-
-**Response (N8N → Frontend):**
-
-Texto simple:
-```json
-{
-  "type": "text",
-  "content": "Mensaje del asistente",
-  "flights": [],
-  "recommendations": []
-}
-```
-
-Con destinos recomendados:
-```json
-{
-  "type": "destinations",
-  "content": "Aquí tienes mis recomendaciones...",
-  "recommendations": [
-    {
-      "id": "1",
-      "name": "Cancún",
-      "country": "México",
-      "climate": "Tropical",
-      "estimatedPrice": 450,
-      "currency": "USD",
-      "tags": ["Playa", "Sol"],
-      "imageUrl": "https://...",
-      "description": "...",
-      "rating": 4.7
-    }
-  ],
-  "flights": []
-}
-```
-
-Con vuelos:
-```json
-{
-  "type": "flights",
-  "content": "Encontré los mejores vuelos...",
-  "flights": [
-    {
-      "flightNumber": "LA2091",
-      "airline": "LATAM Airlines",
-      "route": "LIM-CUN",
-      "departureTime": "2026-08-15T06:30:00",
-      "arrivalTime": "2026-08-15T16:45:00",
-      "durationMinutes": 615,
-      "stops": 1,
-      "nonstop": false,
-      "price": 420,
-      "currency": "USD",
-      "trendEmoji": "📉",
-      "recommendation": "Conviene comprar ahora"
-    }
-  ],
-  "recommendations": []
-}
-```
-
-## Deploy en Vercel
-
-### Desde GitHub
-
-1. Sube el código a GitHub
-2. Conecta el repo en [vercel.com](https://vercel.com)
-3. En Vercel → Settings → Environment Variables, agrega:
-   - `N8N_WEBHOOK_URL` = tu URL de N8N
-
-### Desde CLI
+## Pruebas
 
 ```bash
-npm install -g vercel
-vercel --prod
+npm test
+npm run type-check
 ```
 
-## Desarrollo sin N8N
+Hay más de 120 pruebas. Cubren las instrucciones del modelo, la lectura de sus respuestas, las fechas, los aeropuertos, los vuelos y las tarjetas. Usan respuestas simuladas, así que no gastan saldo.
 
-Si no tienes N8N configurado, el sistema devuelve respuestas mock inteligentes basadas en keywords del mensaje. Edita `lib/mockResponses.ts` para personalizar las respuestas de desarrollo.
+## Estructura
 
-## Scripts
-
-```bash
-npm run dev          # Servidor de desarrollo (localhost:3000)
-npm run build        # Build de producción
-npm run start        # Servidor de producción
-npm run type-check   # Verificar tipos TypeScript
-npm run lint         # ESLint
+```text
+app/
+├── page.tsx              Página de inicio
+├── chat/                 Chat
+└── api/chat/             Punto de entrada del servidor
+components/
+├── landing/              Secciones de la página de inicio
+└── chat/                 Mensajes y tarjetas de destinos y vuelos
+lib/ai/
+├── pipeline.ts           Pasos de cada respuesta
+├── systemPrompt.ts       Instrucciones para el modelo
+├── parseAiResponse.ts    Lectura de la respuesta y estado
+├── hardConstraintFilter.ts  Filtro por región
+├── flightPlanner.ts      Fechas, aeropuerto y segundo intento
+└── flightSearch.ts       Consulta a SerpAPI
 ```
+
+## Limitaciones
+
+- La venta de pasajes abre unos 11 meses antes; para fechas posteriores, el chat pide otras.
+- Los precios pueden cambiar entre la búsqueda y la compra.
+- La IA puede equivocarse al describir un destino. Conviene confirmar la información antes de reservar.
+
+## Equipo
+
+Proyecto desarrollado en equipo por [nazarethcr11](https://github.com/nazarethcr11) y [gabo52](https://github.com/gabo52).

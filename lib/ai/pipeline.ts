@@ -76,6 +76,28 @@ async function suggestAirport(
     : null;
 }
 
+// ── Sin modelo ────────────────────────────────────────────────────────────────
+
+/** El estado no cambia: el usuario puede reenviar el mismo mensaje. */
+function assistantUnavailable(state: ConversationState): ChatResponse {
+  return {
+    type: 'error',
+    content: 'El asistente no está disponible en este momento. Intenta de nuevo en unos minutos.',
+    recommendations: [],
+    flights: [],
+    conversationState: state,
+  };
+}
+
+/** Motor de ejemplo para desarrollar sin claves. Nunca se usa en producción. */
+async function demoResponse(message: string, state: ConversationState): Promise<ChatResponse> {
+  const { response, newState } = await getMockResponse(message, state);
+  const content = response.flights?.length
+    ? `🧪 **Modo demostración:** estos vuelos son de ejemplo, no reales.\n\n${response.content}`
+    : response.content;
+  return { ...response, content, conversationState: newState };
+}
+
 // ── Main pipeline ─────────────────────────────────────────────────────────────
 
 /**
@@ -86,17 +108,18 @@ async function suggestAirport(
  *   4. If shouldSearchFlights → call SerpAPI and process results
  *   5. Return ChatResponse
  *
- * Falls back to mock engine when OPENAI_API_KEY is not set.
+ * Without OPENAI_API_KEY it uses the labelled demo engine in development only.
+ * If the model fails it says so: it never answers with sample flights.
  */
 export async function runConversationPipeline(
   message: string,
   state: ConversationState,
   history: MessageHistoryItem[]
 ): Promise<ChatResponse> {
-  // ── Fallback: no API key → use mock engine ────────────────────────────────
   if (!process.env.OPENAI_API_KEY) {
-    const { response, newState } = await getMockResponse(message, state);
-    return { ...response, conversationState: newState };
+    if (process.env.NODE_ENV !== 'production') return demoResponse(message, state);
+    console.error('[SAFAGO] Falta OPENAI_API_KEY.');
+    return assistantUnavailable(state);
   }
 
   try {
@@ -155,9 +178,7 @@ export async function runConversationPipeline(
     };
 
   } catch (err) {
-    console.error('[SAFAGO] Pipeline error:', err);
-    // Graceful degradation — fall back to mock engine so the chat stays alive
-    const { response, newState } = await getMockResponse(message, state);
-    return { ...response, conversationState: newState };
+    console.error('[SAFAGO] Pipeline error:', err instanceof Error ? err.message : err);
+    return assistantUnavailable(state);
   }
 }
