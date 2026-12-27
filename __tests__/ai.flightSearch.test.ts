@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { FlightParamError } from '@/lib/ai/flightSearch';
-import { createInitialState } from '@/lib/conversationalEngine';
+import { createInitialState } from '@/lib/conversationState';
 import type { ConversationState, Destination } from '@/types';
 
 // ── Mock axios BEFORE importing flightSearch ──────────────────────────────────

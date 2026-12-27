@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createInitialState } from '@/lib/conversationalEngine';
+import { createInitialState } from '@/lib/conversationState';
 import type { ConversationState } from '@/types';
 
 vi.mock('axios', () => ({ default: { get: vi.fn() } }));
+vi.mock('@/lib/ai/airports', () => ({ locateAirport: vi.fn(), nearbyAirports: vi.fn() }));
 
 import axios from 'axios';
-import { findGateway } from '@/lib/ai/airports';
+import { locateAirport, nearbyAirports } from '@/lib/ai/airports';
 import { planFlightSearch } from '@/lib/ai/flightPlanner';
 import { FlightServiceError } from '@/lib/ai/flightSearch';
 import { buildSystemPrompt } from '@/lib/ai/systemPrompt';
@@ -33,6 +34,7 @@ function trip(name: string, iata: string, departure: string, back: string | null
     confirmedDestination: {
       id: 'x', iata, name, country: 'Noruega', climate: '', estimatedPrice: 0,
       currency: 'USD', tags: [], imageUrl: '', description: '',
+      coordinates: { lat: 62.59, lon: 9.69 },
     },
     destinationIata: iata, departureDate: departure, returnDate: back, tripType: back ? 1 : 2,
     preferences: { ...base.preferences, originCity: 'Lima', originIata: 'LIM' },
@@ -71,60 +73,83 @@ describe('resolveTravelDates', () => {
 });
 
 describe('planFlightSearch', () => {
-  const suggest = vi.fn();
+  const choose = vi.fn();
+  const TRONDHEIM = { iata: 'TRD', name: 'Aeropuerto de Trondheim-Værnes', distanceKm: 119, passengers: 4e6 };
+  const MOLDE = { iata: 'MOL', name: 'Aeropuerto de Molde', distanceKm: 121, passengers: 4e5 };
 
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     process.env.SERPAPI_KEY = 'clave-secreta';
+    vi.mocked(axios.get).mockResolvedValue(FLIGHTS);
+    vi.mocked(locateAirport).mockResolvedValue(null);
+    vi.mocked(nearbyAirports).mockResolvedValue([TRONDHEIM, MOLDE]);
+    choose.mockResolvedValue({ iata: 'TRD', name: 'Trondheim' });
   });
 
   it('caso real: del 12 de diciembre al 5 de febrero pide otra fecha sin gastar búsquedas', async () => {
-    const r = await planFlightSearch(trip('Oppdal', 'ODD', '2026-12-12', '2027-02-05'), suggest, NOW);
+    const r = await planFlightSearch(trip('Oppdal', 'ODD', '2026-12-12', '2027-02-05'), choose, NOW);
     expect(axios.get).not.toHaveBeenCalled();
     expect(r.content).toContain('ya pasó');
     expect(r.content).toContain('22 de noviembre de 2027');
     expect(r.conversationState).toMatchObject({ stage: 'date_selection', departureDate: null, returnDate: null });
   });
 
-  it('busca Oppdal por Trondheim aunque el modelo invente el código, y lo explica', async () => {
-    vi.mocked(axios.get).mockResolvedValue(FLIGHTS);
-    const r = await planFlightSearch(trip('Oppdal', 'ODD', '2027-01-12', '2027-02-05'), suggest, NOW);
+  it('cambia un código inventado por un aeropuerto real y cercano, y lo explica', async () => {
+    const r = await planFlightSearch(trip('Oppdal', 'ODD', '2027-01-12', '2027-02-05'), choose, NOW);
+    expect(nearbyAirports).toHaveBeenCalledWith({ lat: 62.59, lon: 9.69 }, 'Noruega', ['ODD', 'LIM']);
+    expect(axios.get).toHaveBeenCalledTimes(1);
     expect(params(0)).toMatchObject({ arrival_id: 'TRD', outbound_date: '2027-01-12', return_date: '2027-02-05' });
-    expect(suggest).not.toHaveBeenCalled();
-    expect(r.content).toContain('Trondheim (TRD)');
+    expect(r.content).toContain('Trondheim-Værnes (TRD)');
+    expect(r.content).toContain('119 km');
     expect(r.content).toContain('12 de enero de 2027');
   });
 
-  it('si un código desconocido no tiene vuelos, prueba una vez con otro aeropuerto', async () => {
+  it('usa el código del modelo si está cerca, sin avisos cuando es el de la ciudad', async () => {
+    vi.mocked(locateAirport).mockResolvedValue({ iata: 'MAD', name: 'Madrid-Barajas', distanceKm: 13 });
+    const r = await planFlightSearch(trip('Madrid', 'MAD', '2027-01-12', null), choose, NOW);
+    expect(params(0).arrival_id).toBe('MAD');
+    expect(nearbyAirports).not.toHaveBeenCalled();
+    expect(r.content).not.toContain('Llegas a');
+  });
+
+  it('el modelo solo puede elegir de la lista', async () => {
+    choose.mockResolvedValue({ iata: 'XXX', name: 'Inventado' });
+    await planFlightSearch(trip('Oppdal', 'ODD', '2027-01-12', null), choose, NOW);
+    expect(params(0).arrival_id).toBe('TRD');
+  });
+
+  it('si el aeropuerto correcto no tiene vuelos, prueba una vez con otro', async () => {
+    vi.mocked(locateAirport).mockResolvedValue(MOLDE);
     vi.mocked(axios.get).mockResolvedValueOnce(NO_FLIGHTS).mockResolvedValueOnce(FLIGHTS);
-    suggest.mockResolvedValue({ iata: 'KTT', city: 'Kittilä' });
-    const r = await planFlightSearch(trip('Pueblo Nevado', 'PNV', '2027-01-12', null), suggest, NOW);
-    expect(suggest).toHaveBeenCalledWith('Pueblo Nevado', 'Noruega', 'PNV');
-    expect(params(1).arrival_id).toBe('KTT');
+    const r = await planFlightSearch(trip('Oppdal', 'MOL', '2027-01-12', null), choose, NOW);
+    expect(vi.mocked(axios.get)).toHaveBeenCalledTimes(2);
+    expect(params(1).arrival_id).toBe('TRD');
     expect(r.flights).toHaveLength(1);
-    expect(r.content).toContain('Kittilä (KTT)');
+    expect(r.content).toContain('(TRD)');
   });
 
-  it('no repite la búsqueda con un aeropuerto conocido', async () => {
+  it('si Wikidata no responde, busca con el código del modelo', async () => {
+    vi.mocked(locateAirport).mockRejectedValue(new Error('sin red'));
+    const r = await planFlightSearch(trip('Madrid', 'MAD', '2027-01-12', null), choose, NOW);
+    expect(params(0).arrival_id).toBe('MAD');
+    expect(r.flights).toHaveLength(1);
+  });
+
+  it('si fallan la lista y el modelo, mantiene la respuesta de la primera búsqueda', async () => {
+    vi.mocked(locateAirport).mockResolvedValue(MOLDE);
     vi.mocked(axios.get).mockResolvedValue(NO_FLIGHTS);
-    const r = await planFlightSearch(trip('Madrid', 'MAD', '2027-01-12', null), suggest, NOW);
+    vi.mocked(nearbyAirports).mockRejectedValue(new Error('sin red'));
+    choose.mockRejectedValue(new Error('sin red'));
+    const r = await planFlightSearch(trip('Oppdal', 'MOL', '2027-01-12', null), choose, NOW);
     expect(axios.get).toHaveBeenCalledTimes(1);
-    expect(suggest).not.toHaveBeenCalled();
-    expect(r.type).toBe('text');
-  });
-
-  it('si falla la sugerencia, mantiene la respuesta de la primera búsqueda', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.mocked(axios.get).mockResolvedValue(NO_FLIGHTS);
-    suggest.mockRejectedValue(new Error('sin red'));
-    const r = await planFlightSearch(trip('Pueblo', 'PNV', '2027-01-12', null), suggest, NOW);
     expect(r.content).toContain('No encontré vuelos');
   });
 
   it('distingue la cuota agotada de un fallo temporal y no filtra la clave', async () => {
     const axiosError = (response?: object) =>
       Object.assign(new Error('timeout'), { response, config: { params: { api_key: 'clave-secreta' } } });
-    const run = () => planFlightSearch(trip('Madrid', 'MAD', '2027-01-12', null), suggest, NOW).catch((e) => e);
+    const run = () => planFlightSearch(trip('Madrid', 'MAD', '2027-01-12', null), choose, NOW).catch((e) => e);
 
     vi.mocked(axios.get).mockRejectedValueOnce(axiosError({ status: 429, data: { error: 'run out of searches' } }));
     const quota = await run();
@@ -134,15 +159,6 @@ describe('planFlightSearch', () => {
 
     vi.mocked(axios.get).mockRejectedValueOnce(axiosError());
     expect((await run()).unavailable).toBe(false);
-  });
-});
-
-describe('findGateway', () => {
-  it('ignora acentos y mayúsculas, y no toca ciudades con aeropuerto', () => {
-    expect(findGateway('Kitzbühel')?.iata).toBe('MUC');
-    expect(findGateway("Val d'Isère")?.iata).toBe('GVA');
-    expect(findGateway('Machu Picchu')?.iata).toBe('CUZ');
-    for (const city of ['Madrid', 'Tokio', 'Bariloche', 'Punta Cana']) expect(findGateway(city)).toBeNull();
   });
 });
 

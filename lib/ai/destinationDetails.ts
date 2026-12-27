@@ -9,7 +9,9 @@ export function findShownDestination(name: string, state: ConversationState) {
 }
 
 export function buildDetailsPrompt(name: string, country: string, state: ConversationState): string {
-  const { mainActivity, travelStyle, luxuryLevel, travelers } = state.preferences;
+  const { mainActivity, travelStyle, luxuryLevel } = state.preferences;
+  // 1 es el valor por defecto: no significa que viaje solo.
+  const travelers = state.preferences.travelers > 1 ? state.preferences.travelers : undefined;
   return `Eres un asesor de viajes honesto. Describe el destino para ayudar a decidir, sin exagerar.
 Destino: ${JSON.stringify(country ? `${name}, ${country}` : name)}
 Perfil del viajero: ${JSON.stringify({ mainActivity, travelStyle, luxuryLevel, travelers })}
@@ -19,8 +21,8 @@ Responde SOLO JSON, en español:
   "summary": "2 o 3 frases: cómo es y para quién conviene",
   "pros": ["3 o 4 ventajas concretas"],
   "cons": ["2 o 3 desventajas reales"],
-  "bestMonths": "mejores meses y por qué, en una frase",
-  "avoidMonths": "meses menos recomendables y por qué, en una frase",
+  "bestMonths": "Los mejores meses son… (frase completa, con el motivo)",
+  "avoidMonths": "Los meses menos recomendables son… (frase completa, con el motivo)",
   "costs": [{ "item": "Alojamiento por noche", "range": "USD 90-180" }]
 }
 En costs incluye de 3 a 5 conceptos por persona en USD: alojamiento por noche, comida por día, transporte local y la actividad principal si aplica. NO incluyas vuelos: se buscan aparte con precios reales.`;

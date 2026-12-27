@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createInitialState } from '@/lib/conversationalEngine';
+import { createInitialState } from '@/lib/conversationState';
 import type { ConversationState } from '@/types';
 
 const { create } = vi.hoisted(() => ({ create: vi.fn() }));
@@ -12,7 +12,7 @@ vi.mock('openai', () => ({
 import { runConversationPipeline } from '@/lib/ai/pipeline';
 
 const base = createInitialState();
-/** Conversación lista para buscar: aquí el motor de ejemplo devolvería vuelos. */
+/** Conversación lista para buscar vuelos. */
 const readyToFly: ConversationState = {
   ...base,
   stage: 'date_selection',
@@ -55,6 +55,12 @@ describe('ficha de un destino', () => {
     expect(r.details).toMatchObject({ name: 'Geilo', country: 'Noruega', pros: ['Pistas para principiantes'] });
     expect(r.details?.costs).toEqual([{ item: 'Alojamiento por noche', range: 'USD 120-200' }]);
     expect(r.conversationState).toEqual({ ...browsing, turnCount: browsing.turnCount + 1 });
+  });
+
+  it('no da por hecho que viaja solo', async () => {
+    reply(DETAILS);
+    await runConversationPipeline('Ver más información de Geilo', browsing, []);
+    expect(create.mock.calls[0][0].messages[0].content).not.toContain('travelers');
   });
 
   it('también responde si se escribe a mano', async () => {
@@ -104,11 +110,41 @@ describe('runConversationPipeline sin modelo', () => {
     expect(r.flights).toEqual([]);
   });
 
-  it('en desarrollo sin clave etiqueta los vuelos de ejemplo', async () => {
+  it('en desarrollo sin clave lo explica, sin respuestas de ejemplo', async () => {
     vi.stubEnv('OPENAI_API_KEY', '');
     vi.stubEnv('NODE_ENV', 'development');
     const r = await ask();
-    expect(r.flights?.length).toBeGreaterThan(0);
-    expect(r.content).toContain('no reales');
+    expect(r).toMatchObject({ type: 'error', flights: [], recommendations: [] });
+    expect(r.content).toContain('OPENAI_API_KEY');
+  });
+});
+
+describe('foto y ubicación de los destinos', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it('la tarjeta, la lista y el destino elegido reciben los mismos datos', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'prueba');
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => ({
+      ok: true,
+      json: async () => ({
+        query: {
+          pages: input.includes('commons')
+            ? [{ title: 'File:Oppdal.jpg', imageinfo: [{ width: 1600, height: 900, thumburl: 'https://upload.wikimedia.org/o.jpg', descriptionurl: 'https://commons.wikimedia.org/o' }] }]
+            : [{ title: 'Oppdal', pageimage: 'Oppdal.jpg', coordinates: [{ lat: 62.59, lon: 9.69 }] }],
+        },
+      }),
+    })));
+    reply({
+      type: 'destinations', content: 'Mira', confirmedDestination: { name: 'Oppdal', iata: 'ODD' },
+      recommendations: [{ name: 'Oppdal', country: 'Noruega', imageUrl: 'https://inventada.com/x.jpg' }],
+    });
+    const r = await runConversationPipeline('quiero ir a Oppdal', base, []);
+    const expected = { imageUrl: 'https://upload.wikimedia.org/o.jpg', coordinates: { lat: 62.59, lon: 9.69 } };
+    expect(r.recommendations?.[0]).toMatchObject(expected);
+    expect(r.conversationState?.shortlistedDestinations[0]).toMatchObject(expected);
+    expect(r.conversationState?.confirmedDestination).toMatchObject(expected);
   });
 });

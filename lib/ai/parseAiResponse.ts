@@ -1,5 +1,4 @@
 import { ConversationState, ConversationPreferences, Destination } from '@/types';
-import { resolveImageUrl } from './imageResolver';
 
 export interface ParsedAiResult {
   type: string;
@@ -9,17 +8,8 @@ export interface ParsedAiResult {
   conversationState: ConversationState;
 }
 
-// ── Region / climate / activity fallback keywords ────────────────────────────
+// ── Climate / activity fallback keywords ────────────────────────────
 // Mirrors the inline detection in "Parse Conversation Response" (v3).
-
-const REGION_PATTERNS: Array<[RegExp, string]> = [
-  [/\basia\b|tailandia|thailand|bali|japon|japan|vietnam|maldivas|filipinas|camboya|singapur|nepal|sri lanka|dubai|india|turquia|corea/i, 'asia'],
-  [/\beuropa\b|paris|madrid|barcelona|roma|santorini|lisboa|amsterdam|praga|islandia|suiza|viena|berlin/i, 'europe'],
-  [/cancun|punta cana|caribe|tulum|cuba|jamaica/i, 'caribbean'],
-  [/sudamerica|peru|argentina|colombia|chile|brasil|ecuador|machu picchu|bariloche/i, 'south_america'],
-  [/costa rica|centroamerica|panama|guatemala/i, 'central_america'],
-  [/africa|marruecos|marrakech|tanzania|serengeti|kenya|egipto/i, 'africa'],
-];
 
 const CLIMATE_PATTERNS: Array<[RegExp, string]> = [
   [/calido|tropical|calor|playa|sol|warm/i, 'warm'],
@@ -44,42 +34,52 @@ function detectFromMessage(msg: string, patterns: Array<[RegExp, string]>): stri
   return null;
 }
 
-// ── confirmedDestination enrichment ──────────────────────────────────────────
-// The AI returns { name, iata } (minimal). We try to find the full Destination
-// object in shortlistedDestinations so DestinationCard renders correctly.
+// ── Destinos ─────────────────────────────────────────────────────────────────
 
+const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+const slug = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-');
+
+/**
+ * Solo conserva lo que el modelo puede aportar. La foto y la ubicación se buscan después,
+ * y lo que falta queda vacío: no se rellena con valores inventados.
+ */
+function toDestination(raw: unknown): Destination | null {
+  const data = (raw ?? {}) as Record<string, unknown>;
+  const name = text(data.name);
+  if (!name) return null;
+  const price = Number(data.estimatedPrice);
+  return {
+    id: text(data.id) || slug(name),
+    iata: text(data.iata) || undefined,
+    name,
+    country: text(data.country),
+    climate: text(data.climate),
+    region: text(data.region) || undefined,
+    estimatedPrice: Number.isFinite(price) && price > 0 ? price : 0,
+    currency: text(data.currency) || 'USD',
+    tags: Array.isArray(data.tags) ? data.tags.map(text).filter(Boolean) : [],
+    imageUrl: '',
+    description: text(data.description),
+  };
+}
+
+/** El modelo confirma con { name, iata }: se completa con la tarjeta que ya se mostró. */
 function enrichConfirmedDestination(
   aiConfirmed: { name?: string; iata?: string } | null,
   shortlisted: Destination[],
   previousConfirmed: Destination | null
 ): Destination | null {
   if (!aiConfirmed) return previousConfirmed;
+  const known = [...shortlisted, ...(previousConfirmed ? [previousConfirmed] : [])];
 
-  // Try to match by IATA first, then by name (case-insensitive)
-  const found = shortlisted.find(
-    (d) =>
-      (aiConfirmed.iata && d.iata === aiConfirmed.iata) ||
-      (aiConfirmed.name &&
-        d.name.toLowerCase() === aiConfirmed.name.toLowerCase())
+  // Por nombre antes que por aeropuerto: Hemsedal y Geilo comparten OSL.
+  const name = text(aiConfirmed.name).toLowerCase();
+  return (
+    known.find((d) => name && d.name.toLowerCase() === name) ??
+    toDestination(aiConfirmed) ??
+    known.find((d) => aiConfirmed.iata && d.iata === aiConfirmed.iata) ??
+    previousConfirmed
   );
-  if (found) return found;
-
-  // If not found in shortlist (e.g., user named a specific destination from
-  // the start), build a minimal Destination so the card doesn't crash.
-  if (!aiConfirmed.name) return previousConfirmed;
-
-  return {
-    id: (aiConfirmed.iata ?? aiConfirmed.name).toLowerCase().replace(/[^a-z0-9]/g, '-'),
-    iata: aiConfirmed.iata,
-    name: aiConfirmed.name,
-    country: '',
-    climate: '',
-    estimatedPrice: 0,
-    currency: 'USD',
-    tags: [],
-    imageUrl: resolveImageUrl({ name: aiConfirmed.name, iata: aiConfirmed.iata }),
-    description: '',
-  };
 }
 
 // ── Main parser ───────────────────────────────────────────────────────────────
@@ -141,7 +141,6 @@ export function parseAiResponse(
 
   // ── 3. Keyword fallback (from user message) if AI missed it ───────────────
   const lowerMsg = userMsg.toLowerCase();
-  if (!mergedPrefs.region)       mergedPrefs.region       = detectFromMessage(lowerMsg, REGION_PATTERNS);
   if (!mergedPrefs.climate)      mergedPrefs.climate      = detectFromMessage(lowerMsg, CLIMATE_PATTERNS);
   if (!mergedPrefs.mainActivity) mergedPrefs.mainActivity = detectFromMessage(lowerMsg, ACTIVITY_PATTERNS);
 
@@ -150,7 +149,9 @@ export function parseAiResponse(
   const tripType = (parsed.tripType as number | undefined) ?? (incoming.tripType ?? 2);
 
   // ── 5. Build shortlistedDestinations (kept if AI sent none) ──────────────
-  const rawRecs = (parsed.recommendations as Destination[] | undefined) ?? [];
+  const rawRecs = (Array.isArray(parsed.recommendations) ? parsed.recommendations : [])
+    .map(toDestination)
+    .filter((d): d is Destination => d !== null);
   const shortlisted = rawRecs.length > 0 ? rawRecs : (incoming.shortlistedDestinations ?? []);
 
   // ── 6. Enrich confirmedDestination to full Destination object ─────────────
@@ -160,11 +161,10 @@ export function parseAiResponse(
     incoming.confirmedDestination
   );
 
+  const sameDestination = confirmedDestination?.name === incoming.confirmedDestination?.name;
   const destinationIata =
-    confirmedDestination?.iata ??
-    (aiConfirmedRaw?.iata) ??
-    incoming.destinationIata ??
-    undefined;
+    (text(aiConfirmedRaw?.iata) || confirmedDestination?.iata) ??
+    (sameDestination ? incoming.destinationIata : undefined);
 
   // ── 7. Build new ConversationState ────────────────────────────────────────
   const newState: ConversationState = {

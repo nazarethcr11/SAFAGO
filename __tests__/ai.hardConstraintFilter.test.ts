@@ -1,13 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { applyHardConstraintFilter } from '@/lib/ai/hardConstraintFilter';
-import { createInitialState } from '@/lib/conversationalEngine';
+import { createInitialState } from '@/lib/conversationState';
 import type { ParsedAiResult } from '@/lib/ai/parseAiResponse';
 import type { Destination } from '@/types';
-
-// Universal fallback: returned for destinations not in DB and without a known region
-const FALLBACK_IMAGE = 'https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?w=600&q=80';
-// Bali's curated DB photo (used to verify DB lookup resolves correctly)
-const BALI_DB_IMAGE = 'https://images.unsplash.com/photo-1537996194471-e657df975ab4?w=600&q=80';
 
 function makeResult(
   recs: Partial<Destination & { region?: string }>[],
@@ -68,81 +63,14 @@ describe('applyHardConstraintFilter — filtro de región', () => {
     expect(result.recommendations).toHaveLength(0);
   });
 
-  it('resuelve región desde el campo country cuando region no está presente', () => {
-    const recs = [
-      { id: 'bali', name: 'Bali', country: 'Indonesia' },   // sin campo region
-    ];
-    const result = applyHardConstraintFilter(makeResult(recs, 'asia'));
-    expect(result.recommendations).toHaveLength(1);
+  it('conserva las que no indican región: no se adivina con una lista de países', () => {
+    const recs = [{ id: 'x', name: 'Oppdal', country: 'Noruega' }];
+    expect(applyHardConstraintFilter(makeResult(recs, 'europe')).recommendations).toHaveLength(1);
   });
 
-  it('resuelve región desde el nombre de ciudad vía NAME_PATTERNS', () => {
-    const recs = [
-      { id: 'tok', name: 'Tokio', country: 'Japón' },       // sin campo region
-    ];
-    const result = applyHardConstraintFilter(makeResult(recs, 'asia'));
-    expect(result.recommendations).toHaveLength(1);
-  });
-
-  it('filtra "Cancún" (caribbean) cuando la región objetivo es "europe"', () => {
-    const recs = [
-      { id: 'cun', name: 'Cancún', country: 'México' },
-    ];
-    const result = applyHardConstraintFilter(makeResult(recs, 'europe'));
-    expect(result.recommendations).toHaveLength(0);
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-describe('applyHardConstraintFilter — normalización de campos', () => {
-  it('genera un id cuando el objeto no tiene id', () => {
-    const recs = [{ name: 'Bali', country: 'Indonesia', region: 'asia' }];
-    const result = applyHardConstraintFilter(makeResult(recs, null));
-    expect(result.recommendations[0].id).toBeTruthy();
-    expect(typeof result.recommendations[0].id).toBe('string');
-  });
-
-  it('resuelve imageUrl desde el DB para un destino conocido (Bali)', () => {
-    // Bali is in DESTINATION_DB → always gets its curated DB photo, never a hallucinated one
-    const recs = [{ id: 'x', name: 'Bali', country: 'Indonesia', region: 'asia' }];
-    const result = applyHardConstraintFilter(makeResult(recs, null));
-    expect(result.recommendations[0].imageUrl).toBe(BALI_DB_IMAGE);
-  });
-
-  it('usa el fallback universal para destinos desconocidos sin región', () => {
-    // Dubrovnik is not in DESTINATION_DB and has no region → universal fallback
-    const recs = [{ id: 'x', name: 'Dubrovnik', country: 'Croacia' }];
-    const result = applyHardConstraintFilter(makeResult(recs, null));
-    expect(result.recommendations[0].imageUrl).toBe(FALLBACK_IMAGE);
-  });
-
-  it('añade currency "USD" cuando falta', () => {
-    const recs = [{ id: 'x', name: 'Bali', country: 'Indonesia', region: 'asia' }];
-    const result = applyHardConstraintFilter(makeResult(recs, null));
-    expect(result.recommendations[0].currency).toBe('USD');
-  });
-
-  it('añade estimatedPrice 800 cuando falta', () => {
-    const recs = [{ id: 'x', name: 'Bali', country: 'Indonesia', region: 'asia' }];
-    const result = applyHardConstraintFilter(makeResult(recs, null));
-    expect(result.recommendations[0].estimatedPrice).toBe(800);
-  });
-
-  it('añade tags vacío cuando faltan', () => {
-    const recs = [{ id: 'x', name: 'Bali', country: 'Indonesia', region: 'asia' }];
-    const result = applyHardConstraintFilter(makeResult(recs, null));
-    expect(result.recommendations[0].tags).toEqual([]);
-  });
-
-  it('reemplaza imageUrl del AI con la imagen del DB (previene alucinaciones)', () => {
-    // Even if AI provides a (potentially hallucinated) imageUrl, the filter
-    // always overrides it with the curated DB photo for known destinations.
-    const recs = [{
-      id: 'x', name: 'Bali', country: 'Indonesia', region: 'asia',
-      imageUrl: 'https://images.unsplash.com/photo-HALLUCINATED?w=600&q=80',
-    }];
-    const result = applyHardConstraintFilter(makeResult(recs, null));
-    expect(result.recommendations[0].imageUrl).toBe(BALI_DB_IMAGE);
+  it('no depende de cómo se escriba la región', () => {
+    const recs = [{ id: 'x', name: 'Cusco', country: 'Perú', region: 'South America' }];
+    expect(applyHardConstraintFilter(makeResult(recs, 'south_america')).recommendations).toHaveLength(1);
   });
 });
 

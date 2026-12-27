@@ -211,8 +211,6 @@ function processFlights(
       bookingUrl,
       segments,
       layovers,
-      trendEmoji:         '➖',
-      recommendation:     'Precio real',
     });
   }
 

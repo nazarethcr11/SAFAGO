@@ -51,7 +51,7 @@ export function DestinationDetailsCard({ details, onSend, disabled }: Destinatio
         Cuándo ir
       </h5>
       <p>{details.bestMonths}</p>
-      {details.avoidMonths && <p className="mt-1 text-surface-400">Menos recomendable: {details.avoidMonths}</p>}
+      {details.avoidMonths && <p className="mt-1 text-surface-400">{details.avoidMonths}</p>}
 
       <h5 className="flex items-center gap-2 text-surface-100 font-medium mt-4 mb-1.5">
         <Wallet className="w-4 h-4 text-brand-400" aria-hidden="true" />

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildSystemPrompt } from '@/lib/ai/systemPrompt';
-import { createInitialState } from '@/lib/conversationalEngine';
+import { createInitialState } from '@/lib/conversationState';
 import type { ConversationState } from '@/types';
 
 const baseState: ConversationState = createInitialState();

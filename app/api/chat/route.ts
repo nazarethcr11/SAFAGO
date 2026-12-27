@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ChatRequest, ConversationState } from '@/types';
-import { createInitialState } from '@/lib/conversationalEngine';
+import { createInitialState } from '@/lib/conversationState';
 import { runConversationPipeline } from '@/lib/ai/pipeline';
 
 // Modelo + hasta dos búsquedas de vuelos.

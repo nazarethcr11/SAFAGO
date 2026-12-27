@@ -11,9 +11,8 @@ const mockDestination: Destination = {
   estimatedPrice: 1200,
   currency: 'USD',
   tags: ['playa', 'yoga', 'surf'],
-  imageUrl: 'https://images.unsplash.com/photo-bali',
+  imageUrl: 'https://upload.wikimedia.org/bali.jpg',
   description: 'Isla paradisíaca con templos y playas de ensueño.',
-  rating: 4.8,
 };
 
 describe('DestinationCard — botón TripAdvisor', () => {
@@ -77,5 +76,28 @@ describe('DestinationCard — botones del chat', () => {
   it('junto a los vuelos ya no ofrece elegir', () => {
     render(<DestinationCard destination={mockDestination} onSend={vi.fn()} chosen />);
     expect(screen.queryByRole('button', { name: /elegir/i })).toBeNull();
+  });
+});
+
+describe('DestinationCard — foto y precio', () => {
+  it('muestra la foto con su autor y licencia', () => {
+    render(<DestinationCard destination={{ ...mockDestination, imageCredit: 'Ana · CC BY-SA 4.0', imageLink: 'https://commons.wikimedia.org/bali' }} />);
+    expect(screen.getByAltText('Bali')).toHaveAttribute('src', mockDestination.imageUrl);
+    expect(screen.getByRole('link', { name: /foto de bali/i })).toHaveAttribute('href', 'https://commons.wikimedia.org/bali');
+  });
+
+  it('sin foto, o si no carga, no muestra la de otro lugar', () => {
+    const { rerender } = render(<DestinationCard destination={{ ...mockDestination, imageUrl: '' }} />);
+    expect(screen.queryByRole('img')).toBeNull();
+    rerender(<DestinationCard destination={mockDestination} />);
+    fireEvent.error(screen.getByAltText('Bali'));
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('el precio aparece como aproximado, y solo si existe', () => {
+    const { rerender } = render(<DestinationCard destination={mockDestination} />);
+    expect(screen.getByText(/≈/)).toBeInTheDocument();
+    rerender(<DestinationCard destination={{ ...mockDestination, estimatedPrice: 0 }} />);
+    expect(screen.queryByText(/≈/)).toBeNull();
   });
 });

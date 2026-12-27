@@ -39,18 +39,29 @@ export interface ConversationState {
   turnCount: number;
 }
 
+export interface Coordinates {
+  lat: number;
+  lon: number;
+}
+
 export interface Destination {
   id: string;
   iata?: string;
   name: string;
   country: string;
   climate: string;
+  /** Estimación de la IA; 0 si no la dio. */
   estimatedPrice: number;
   currency: string;
   tags: string[];
+  /** Foto de Wikimedia; vacío si no se encontró ninguna. */
   imageUrl: string;
+  /** Autor y licencia de la foto. */
+  imageCredit?: string;
+  imageLink?: string;
   description: string;
-  rating?: number;
+  region?: string;
+  coordinates?: Coordinates;
 }
 
 /** Ficha que ayuda a decidir. Los costos son estimaciones de la IA, sin vuelos. */
@@ -110,12 +121,8 @@ export interface Flight {
   // Per-segment detail for connections
   segments?: FlightSegment[];
   layovers?: FlightLayover[];
-  previousFare?: number;
-  fareChanged?: boolean;
   fareDifference?: number;
   percentageChange?: number;
-  trendEmoji?: string;
-  recommendation?: string;
 }
 
 export interface Message {

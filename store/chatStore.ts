@@ -2,7 +2,7 @@
 
 import { create } from 'zustand';
 import { Message, ConversationState } from '@/types';
-import { createInitialState } from '@/lib/conversationalEngine';
+import { createInitialState } from '@/lib/conversationState';
 import { v4 as uuidv4 } from 'uuid';
 
 interface ChatStore {

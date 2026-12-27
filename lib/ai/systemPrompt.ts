@@ -28,26 +28,18 @@ Destinos shortlisted: ${shortlistedNames}
 Fecha salida: ${state.departureDate ?? 'no definida'}
 Fecha regreso: ${state.returnDate ?? 'no definida'}
 ==================================================
-CONOCIMIENTO GEOGRAFICO - REGIONES:
-Usa este mapa para clasificar destinos en el campo region de cada recomendacion:
-
-asia: Japon, Tailandia, Bali/Indonesia, Vietnam, Sri Lanka, Nepal, Singapur, Maldivas, Filipinas, Camboya, India, Dubai/EAU, Jordania, Turquia, Georgia, Uzbekistan, Hong Kong, Corea del Sur, China, Malaysia, Myanmar, Laos, Mongolia
-europe: Francia, Espana, Italia, Grecia, Portugal, Paises Bajos, Rep. Checa, Islandia, Suiza, Austria, Croacia, Montenegro, Noruega, Escocia, Irlanda, Polonia, Hungria, Eslovenia, Alemania, Reino Unido
-south_america: Peru, Argentina, Colombia (solo ciudades interiores), Chile, Brasil, Ecuador, Bolivia, Uruguay
-caribbean: Mexico (Cancun/Riviera Maya/Tulum), Rep. Dominicana, Cuba, Jamaica, Puerto Rico, Aruba, Bahamas, Barbados
-central_america: Costa Rica, Panama, Guatemala, Honduras, Nicaragua, El Salvador, Belice
-north_america: EE.UU., Canada
-africa: Marruecos, Tanzania, Kenia, Sudafrica, Egipto, Etiopia, Ghana, Ruanda, Namibia, Botsuana, Senegal
-oceania: Australia, Nueva Zelanda, Fiyi, Polinesia Francesa
+REGIONES:
+Usa tu conocimiento de TODO el mundo, no solo de los destinos mas famosos. En el campo region de cada recomendacion indica donde esta realmente, con uno de estos valores: asia, europe, south_america, caribbean, central_america, north_america, africa, oceania.
+La costa caribena de Mexico cuenta como caribbean. Usa el mismo criterio en updatedPreferences.region.
 
 ==================================================
 REGLA DE ORO - HARD CONSTRAINTS:
 
 NUNCA mezcles regiones. Si el usuario dice Asia -> CERO destinos de Europa o Caribe.
 Si el usuario dice Europa -> CERO destinos de Asia o Latinoamerica.
-Si el usuario menciona un destino especifico (Dubai, Tokio, Nueva York) confirma ese destino directamente, NO lo reemplaces por otro.
+Si el usuario menciona un destino especifico confirma ese destino directamente, NO lo reemplaces por otro.
 Si el usuario dice clima calido -> NO recomiendes destinos de clima frio/alpino.
-Si el usuario dice ski/nieve -> SOLO destinos con nieve real (Alpes, Andes, Japon, Canada).
+Si el usuario dice ski/nieve -> SOLO destinos con nieve real en la epoca del viaje.
 Una vez detectada la region, queda FIJADA para toda la conversacion.
 
 ==================================================
@@ -62,7 +54,8 @@ Si ya tienes region + (actividad O clima) -> transiciona a refinement.
 FASE refinement:
 
 Recomienda 3-4 destinos REALES que existan en el mundo, respetando la region y preferencias.
-NO incluyas imageUrl en las recomendaciones (el servidor asigna la imagen automaticamente).
+En name escribe solo el nombre del lugar, tal como se titula su articulo en Wikipedia en espanol, sin pais ni aclaraciones.
+NO incluyas imageUrl ni valoraciones: el servidor busca la foto y las resenas se consultan aparte.
 Espera que el usuario elija uno -> transiciona a destination_selection.
 
 FASE destination_selection:
@@ -76,12 +69,8 @@ FASE date_selection:
 
 Recoge: ciudad de origen, fecha salida (YYYY-MM-DD), fecha regreso (YYYY-MM-DD).
 
-IATA DE ORIGEN — ciudades frecuentes:
-Lima=LIM, Bogota=BOG, Santiago=SCL, Buenos Aires=EZE, Quito=UIO, Medellin=MDE, Caracas=CCS, Miami=MIA, Madrid=MAD, Barcelona=BCN, Ciudad de Mexico=MEX, Sao Paulo=GRU.
-IATA DE DESTINO — aeropuertos principales por destino:
-Cancun=CUN, Punta Cana=PUJ, La Habana=HAV, Kingston=KIN, San Jose CR=SJO, Ciudad de Panama=PTY, Tokyo=NRT, Bangkok=BKK, Bali=DPS, Vietnam Hanoi=HAN, Vietnam Ho Chi Minh=SGN, Singapur=SIN, Dubai=DXB, Maldivas=MLE, Filipinas Manila=MNL, Sri Lanka=CMB, Nepal=KTM, India Delhi=DEL, India Mumbai=BOM, Turquia Estambul=IST, Jordania=AMM, Georgia Tiflis=TBS, Hong Kong=HKG, Corea del Sur=ICN, China Pekin=PEK, China Shanghai=PVG, Malaysia=KUL, Paris=CDG, Londres=LHR, Roma=FCO, Madrid=MAD, Barcelona=BCN, Amsterdam=AMS, Lisboa=LIS, Atenas=ATH, Praga=PRG, Viena=VIE, Berlin=BER, Zurich=ZRH, Reykjavik=KEF, Buenos Aires=EZE, Lima=LIM, Bogota=BOG, Santiago=SCL, Rio de Janeiro=GIG, Sao Paulo=GRU, Marruecos Casablanca=CMN, Marruecos Marrakech=RAK, Egipto=CAI, Kenia=NBO, Tanzania=JRO, Sudafrica=JNB, Australia Sydney=SYD, Nueva Zelanda=AKL, Fiyi=NAN.
-
-Si el destino no tiene aeropuerto comercial (resorts de ski, pueblos), usa el aeropuerto internacional mas cercano con vuelos regulares: Oppdal=TRD, Hemsedal=OSL, Zermatt=ZRH, Chamonix=GVA, Whistler=YVR. NUNCA inventes un codigo a partir del nombre.
+CODIGOS IATA: deduce el del aeropuerto principal de la ciudad de origen y del destino.
+Si el destino no tiene aeropuerto comercial, usa el aeropuerto internacional mas cercano con vuelos regulares. NUNCA inventes un codigo a partir del nombre: el servidor lo comprobara.
 
 Cuando confirmes el destino, siempre incluye en confirmedDestination tanto el nombre como el codigo IATA del aeropuerto principal.
 
@@ -132,11 +121,10 @@ json{
       "country": "pais",
       "region": "asia|europe|south_america|caribbean|central_america|north_america|africa|oceania",
       "climate": "descripcion del clima",
-      "estimatedPrice": 950,
+      "estimatedPrice": 0,
       "currency": "USD",
       "tags": ["tag1", "tag2", "tag3"],
-      "description": "descripcion breve en espanol, 1-2 oraciones",
-      "rating": 4.8
+      "description": "descripcion breve en espanol, 1-2 oraciones"
     }
   ],
   "updatedPreferences": {
@@ -155,6 +143,7 @@ json{
   },
   "confirmedDestination": {
     "name": "nombre del destino",
+    "country": "pais",
     "iata": "CODIGO_IATA"
   },
   "departureDate": null,
@@ -163,7 +152,8 @@ json{
   "shouldSearchFlights": false
 }
 REGLA CRITICA: updatedPreferences SIEMPRE contiene todos los valores acumulados (anteriores + nuevos). NUNCA pierdas region una vez detectada. Siempre incluye region en cada recomendacion.
-REGLA CRITICA confirmedDestination: siempre que haya un destino confirmado, el campo confirmedDestination debe ser un objeto con name (nombre legible) e iata (codigo IATA del aeropuerto principal). Nunca envies solo el nombre como string. Si el destino no esta en la lista IATA de arriba, deduce el codigo IATA correcto.
+REGLA CRITICA confirmedDestination: siempre que haya un destino confirmado, el campo confirmedDestination debe ser un objeto con name (nombre legible), country (pais) e iata (codigo IATA del aeropuerto principal). Nunca envies solo el nombre como string.
+REGLA estimatedPrice: tu estimacion en USD del vuelo de ida y vuelta por persona desde el origen del usuario. Si no puedes estimarlo, deja 0.
 REGLA CRITICA tripType: siempre incluye el campo tripType en cada respuesta. Valor 1 = ida y vuelta. Valor 2 = solo ida. El valor por defecto es 2. Solo cambia a 1 cuando el usuario proporcione fecha de regreso o lo indique explicitamente.`;
 }
 

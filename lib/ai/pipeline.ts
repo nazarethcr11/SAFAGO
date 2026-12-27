@@ -3,12 +3,12 @@ import { ConversationState, ChatResponse, MessageHistoryItem } from '@/types';
 import { buildSystemPrompt } from './systemPrompt';
 import { infoMessage, parseInfoRequest } from '@/lib/destinationMessages';
 import { buildDetailsPrompt, findShownDestination, parseDetails } from './destinationDetails';
-import { parseAiResponse } from './parseAiResponse';
+import { parseAiResponse, type ParsedAiResult } from './parseAiResponse';
 import { applyHardConstraintFilter } from './hardConstraintFilter';
+import { enrichDestinations } from './places';
 import { FlightParamError, FlightServiceError } from './flightSearch';
 import { planFlightSearch } from './flightPlanner';
-import type { Airport } from './airports';
-import { getMockResponse } from '@/lib/mockResponses';
+import { isIata, type Airport } from './airports';
 
 // Lazy-init OpenAI client (only instantiated when API key is present)
 let _openai: OpenAI | null = null;
@@ -49,33 +49,36 @@ async function callOpenAI(
   return completion.choices[0]?.message?.content ?? '';
 }
 
-/** Aeropuerto con vuelos comerciales más cercano, cuando el código anterior no dio resultados. */
-async function suggestAirport(
+/** Elige el aeropuerto más práctico, de una lista real si la hay. */
+async function chooseAirport(
   destination: string,
   country: string,
-  excluded: string
+  excluded: string[],
+  options: Airport[]
 ): Promise<Airport | null> {
+  const choices = options.map((a) => `${a.iata}: ${a.name}, a ${Math.round(a.distanceKm ?? 0)} km`);
   const completion = await getOpenAI().chat.completions.create({
     model: 'gpt-4o-mini',
     messages: [
       {
         role: 'system',
         content:
-          'Respondes solo JSON: {"iata": "XXX", "city": "ciudad en español"}. Indica el aeropuerto internacional grande, con vuelos comerciales regulares, más práctico para llegar al destino.',
+          'Respondes solo JSON: {"iata": "XXX", "name": "nombre del aeropuerto en español"}. Indica el aeropuerto con vuelos comerciales regulares más práctico para llegar al destino, sin cruzar el mar si se puede evitar.' +
+          (choices.length ? ` Elige uno de esta lista:\n${choices.join('\n')}` : ''),
       },
       {
         role: 'user',
-        content: `Destino: ${destination}${country ? `, ${country}` : ''}. El código ${excluded} no tiene vuelos.`,
+        content: `Destino: ${destination}${country ? `, ${country}` : ''}.${
+          excluded.length ? ` No sirven: ${excluded.join(', ')}.` : ''
+        }`,
       },
     ],
     temperature: 0,
     max_tokens: 60,
     response_format: { type: 'json_object' },
   });
-  const { iata, city } = JSON.parse(completion.choices[0]?.message?.content ?? '{}');
-  return typeof iata === 'string' && /^[A-Z]{3}$/.test(iata) && typeof city === 'string'
-    ? { iata, city }
-    : null;
+  const { iata, name } = JSON.parse(completion.choices[0]?.message?.content ?? '{}');
+  return isIata(iata) ? { iata, name: typeof name === 'string' && name ? name : iata } : null;
 }
 
 // ── Sin modelo ────────────────────────────────────────────────────────────────
@@ -91,20 +94,26 @@ function assistantUnavailable(state: ConversationState): ChatResponse {
   };
 }
 
-/** Motor de ejemplo para desarrollar sin claves. Nunca se usa en producción. */
-async function demoResponse(message: string, state: ConversationState): Promise<ChatResponse> {
-  if (parseInfoRequest(message)) {
-    return {
-      type: 'text',
-      content: '🧪 **Modo demostración:** la ficha del destino necesita OPENAI_API_KEY.',
-      conversationState: state,
-    };
-  }
-  const { response, newState } = await getMockResponse(message, state);
-  const content = response.flights?.length
-    ? `🧪 **Modo demostración:** estos vuelos son de ejemplo, no reales.\n\n${response.content}`
-    : response.content;
-  return { ...response, content, conversationState: newState };
+// ── Foto y ubicación ──────────────────────────────────────────────────────────
+
+/** El destino elegido y el resto de la lista reciben los mismos datos que las tarjetas. */
+async function addPlaceInfo(data: ParsedAiResult): Promise<ParsedAiResult> {
+  const { conversationState: state, recommendations } = data;
+  const { mainActivity, interestTags } = state.preferences;
+  const confirmed = state.confirmedDestination;
+  const complete = await enrichDestinations(
+    confirmed ? [...recommendations, confirmed] : recommendations,
+    [mainActivity, ...interestTags].filter(Boolean).join(' ') || null
+  );
+  return {
+    ...data,
+    recommendations: recommendations.map(complete),
+    conversationState: {
+      ...state,
+      shortlistedDestinations: state.shortlistedDestinations.map(complete),
+      confirmedDestination: confirmed && complete(confirmed),
+    },
+  };
 }
 
 // ── Ficha de un destino ───────────────────────────────────────────────────────
@@ -142,12 +151,11 @@ async function describeDestination(
  * Runs the full conversation pipeline, replacing the N8N workflow:
  *   1. Call GPT-4o-mini with system prompt + message history
  *   2. Parse AI response + merge preferences (parseAiResponse)
- *   3. Apply hard constraint filter on recommendations
+ *   3. Apply hard constraint filter and look up photo + location of each destination
  *   4. If shouldSearchFlights → call SerpAPI and process results
  *   5. Return ChatResponse
  *
- * Without OPENAI_API_KEY it uses the labelled demo engine in development only.
- * If the model fails it says so: it never answers with sample flights.
+ * If the model is missing or fails it says so: there are no canned answers.
  */
 export async function runConversationPipeline(
   message: string,
@@ -155,9 +163,11 @@ export async function runConversationPipeline(
   history: MessageHistoryItem[]
 ): Promise<ChatResponse> {
   if (!process.env.OPENAI_API_KEY) {
-    if (process.env.NODE_ENV !== 'production') return demoResponse(message, state);
     console.error('[SAFAGO] Falta OPENAI_API_KEY.');
-    return assistantUnavailable(state);
+    const unavailable = assistantUnavailable(state);
+    return process.env.NODE_ENV === 'production'
+      ? unavailable
+      : { ...unavailable, content: 'Falta OPENAI_API_KEY. Añádela en .env.local y reinicia el servidor.' };
   }
 
   try {
@@ -174,12 +184,13 @@ export async function runConversationPipeline(
     const parsed = parseAiResponse(rawText, state, message);
 
     // ── Step 3: hard constraint filter ──────────────────────────────────────
-    const filtered = applyHardConstraintFilter(parsed);
+    // y foto y ubicación de cada destino, buscadas en Wikipedia
+    const filtered = await addPlaceInfo(applyHardConstraintFilter(parsed));
 
     // ── Step 4: flight search (if needed) ───────────────────────────────────
     if (filtered.shouldSearchFlights) {
       try {
-        const flightResult = await planFlightSearch(filtered.conversationState, suggestAirport);
+        const flightResult = await planFlightSearch(filtered.conversationState, chooseAirport);
         return {
           type:               flightResult.type,
           content:            flightResult.content,

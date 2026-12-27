@@ -19,7 +19,7 @@ function willTriggerFlightSearch(
       lower
     );
   const hasOrigin =
-    /lima|bogot|santiago|buenos aires|quito|medellin|medell[ií]n|caracas|miami|madrid|barcelona/i.test(
+    /\b(desde|salgo de|saliendo de)\b/i.test(
       lower
     );
   return hasDate || hasOrigin;

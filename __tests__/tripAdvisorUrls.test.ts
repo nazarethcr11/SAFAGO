@@ -12,7 +12,6 @@ const baseDestination: Destination = {
   tags: ['playa', 'yoga', 'surf'],
   imageUrl: 'https://example.com/bali.jpg',
   description: 'Isla paradisíaca en Indonesia.',
-  rating: 4.8,
 };
 
 describe('buildTripAdvisorUrl', () => {

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { parseAiResponse } from '@/lib/ai/parseAiResponse';
-import { createInitialState } from '@/lib/conversationalEngine';
+import { createInitialState } from '@/lib/conversationState';
 import type { ConversationState, Destination } from '@/types';
 
 const baseState: ConversationState = createInitialState();
@@ -32,7 +32,7 @@ const BALI_DEST: Destination = {
   id: 'asia-bali', iata: 'DPS', name: 'Bali', country: 'Indonesia',
   climate: 'Tropical', estimatedPrice: 950, currency: 'USD',
   tags: ['Playa', 'Templos'], imageUrl: 'https://images.unsplash.com/bali.jpg',
-  description: 'La isla de los dioses.', rating: 4.9,
+  description: 'La isla de los dioses.',
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -121,18 +121,6 @@ describe('parseAiResponse — merge de preferencias', () => {
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe('parseAiResponse — fallback de keywords del mensaje', () => {
-  it('detecta región "asia" desde el mensaje cuando la IA no la reporta', () => {
-    const raw = makeAiJson({ updatedPreferences: { region: null } });
-    const result = parseAiResponse(raw, baseState, 'quiero ir a Bali');
-    expect(result.conversationState.preferences.region).toBe('asia');
-  });
-
-  it('detecta región "europe" desde el mensaje', () => {
-    const raw = makeAiJson({ updatedPreferences: { region: null } });
-    const result = parseAiResponse(raw, baseState, 'me llama París o Barcelona');
-    expect(result.conversationState.preferences.region).toBe('europe');
-  });
-
   it('detecta clima "cold" desde el mensaje', () => {
     const raw = makeAiJson({ updatedPreferences: { climate: null } });
     const result = parseAiResponse(raw, baseState, 'me encanta el ski y la nieve');
@@ -194,8 +182,8 @@ describe('parseAiResponse — confirmedDestination', () => {
     expect(dest).not.toBeNull();
     expect(dest?.name).toBe('Dubrovnik');
     expect(dest?.iata).toBe('DBV');
-    // imageUrl debe ser el fallback (no crashear DestinationCard)
-    expect(dest?.imageUrl).toBeTruthy();
+    // La foto se busca después; nunca se inventa
+    expect(dest?.imageUrl).toBe('');
     expect(dest?.tags).toEqual([]);
   });
 
@@ -248,5 +236,33 @@ describe('parseAiResponse — tripType y shouldSearchFlights', () => {
     const state = { ...baseState, turnCount: 4 };
     const result = parseAiResponse(makeAiJson(), state, 'ok');
     expect(result.conversationState.turnCount).toBe(5);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('parseAiResponse — datos de los destinos', () => {
+  const parseOne = (rec: object) =>
+    parseAiResponse(makeAiJson({ recommendations: [rec] }), baseState, 'ok').recommendations;
+
+  it('no inventa precio, valoración ni foto', () => {
+    const [dest] = parseOne({ name: 'Oppdal', country: 'Noruega', rating: 4.8, imageUrl: 'https://inventada.com/x.jpg' });
+    expect(dest).toMatchObject({ id: 'oppdal', estimatedPrice: 0, currency: 'USD', tags: [], imageUrl: '' });
+    expect(dest).not.toHaveProperty('rating');
+  });
+
+  it('descarta recomendaciones sin nombre', () => {
+    expect(parseOne({ country: 'Noruega' })).toEqual([]);
+  });
+
+  it('distingue destinos que comparten aeropuerto', () => {
+    const state: ConversationState = {
+      ...baseState,
+      shortlistedDestinations: [
+        { ...BALI_DEST, id: 'hemsedal', name: 'Hemsedal', iata: 'OSL' },
+        { ...BALI_DEST, id: 'geilo', name: 'Geilo', iata: 'OSL' },
+      ],
+    };
+    const raw = makeAiJson({ confirmedDestination: { name: 'Geilo', iata: 'OSL' } });
+    expect(parseAiResponse(raw, state, 'Elijo Geilo').conversationState.confirmedDestination?.id).toBe('geilo');
   });
 });
