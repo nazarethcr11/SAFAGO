@@ -3,7 +3,9 @@ import { ConversationState, ChatResponse, MessageHistoryItem } from '@/types';
 import { buildSystemPrompt } from './systemPrompt';
 import { parseAiResponse } from './parseAiResponse';
 import { applyHardConstraintFilter } from './hardConstraintFilter';
-import { searchFlights, FlightParamError } from './flightSearch';
+import { FlightParamError, FlightServiceError } from './flightSearch';
+import { planFlightSearch } from './flightPlanner';
+import type { Airport } from './airports';
 import { getMockResponse } from '@/lib/mockResponses';
 
 // Lazy-init OpenAI client (only instantiated when API key is present)
@@ -45,6 +47,35 @@ async function callOpenAI(
   return completion.choices[0]?.message?.content ?? '';
 }
 
+/** Aeropuerto con vuelos comerciales más cercano, cuando el código anterior no dio resultados. */
+async function suggestAirport(
+  destination: string,
+  country: string,
+  excluded: string
+): Promise<Airport | null> {
+  const completion = await getOpenAI().chat.completions.create({
+    model: 'gpt-4o-mini',
+    messages: [
+      {
+        role: 'system',
+        content:
+          'Respondes solo JSON: {"iata": "XXX", "city": "ciudad en español"}. Indica el aeropuerto internacional grande, con vuelos comerciales regulares, más práctico para llegar al destino.',
+      },
+      {
+        role: 'user',
+        content: `Destino: ${destination}${country ? `, ${country}` : ''}. El código ${excluded} no tiene vuelos.`,
+      },
+    ],
+    temperature: 0,
+    max_tokens: 60,
+    response_format: { type: 'json_object' },
+  });
+  const { iata, city } = JSON.parse(completion.choices[0]?.message?.content ?? '{}');
+  return typeof iata === 'string' && /^[A-Z]{3}$/.test(iata) && typeof city === 'string'
+    ? { iata, city }
+    : null;
+}
+
 // ── Main pipeline ─────────────────────────────────────────────────────────────
 
 /**
@@ -81,7 +112,7 @@ export async function runConversationPipeline(
     // ── Step 4: flight search (if needed) ───────────────────────────────────
     if (filtered.shouldSearchFlights) {
       try {
-        const flightResult = await searchFlights(filtered.conversationState);
+        const flightResult = await planFlightSearch(filtered.conversationState, suggestAirport);
         return {
           type:               flightResult.type,
           content:            flightResult.content,
@@ -100,11 +131,13 @@ export async function runConversationPipeline(
             conversationState: { ...filtered.conversationState, stage: 'date_selection' },
           };
         }
-        // SerpAPI network / quota error
-        console.error('[SAFAGO] SerpAPI error:', err);
+        const unavailable = err instanceof FlightServiceError && err.unavailable;
+        console.error('[SAFAGO] SerpAPI error:', err instanceof Error ? err.message : err);
         return {
           type: 'text',
-          content: '😔 No pude conectarme al buscador de vuelos en este momento. ¿Quieres que lo intentemos de nuevo?',
+          content: unavailable
+            ? '😔 La búsqueda de vuelos no está disponible por ahora. Mientras tanto, puedo seguir ayudándote con el destino y el itinerario.'
+            : '😔 El buscador de vuelos no respondió a tiempo. ¿Quieres que lo intentemos de nuevo?',
           recommendations: filtered.recommendations,
           flights: [],
           conversationState: filtered.conversationState,

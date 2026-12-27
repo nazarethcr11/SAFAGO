@@ -3,6 +3,9 @@ import { ChatRequest, ConversationState } from '@/types';
 import { createInitialState } from '@/lib/conversationalEngine';
 import { runConversationPipeline } from '@/lib/ai/pipeline';
 
+// Modelo + hasta dos búsquedas de vuelos.
+export const maxDuration = 50;
+
 export async function POST(request: NextRequest) {
   let body: ChatRequest;
 

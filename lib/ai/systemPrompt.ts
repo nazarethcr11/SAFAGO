@@ -81,6 +81,8 @@ Lima=LIM, Bogota=BOG, Santiago=SCL, Buenos Aires=EZE, Quito=UIO, Medellin=MDE, C
 IATA DE DESTINO — aeropuertos principales por destino:
 Cancun=CUN, Punta Cana=PUJ, La Habana=HAV, Kingston=KIN, San Jose CR=SJO, Ciudad de Panama=PTY, Tokyo=NRT, Bangkok=BKK, Bali=DPS, Vietnam Hanoi=HAN, Vietnam Ho Chi Minh=SGN, Singapur=SIN, Dubai=DXB, Maldivas=MLE, Filipinas Manila=MNL, Sri Lanka=CMB, Nepal=KTM, India Delhi=DEL, India Mumbai=BOM, Turquia Estambul=IST, Jordania=AMM, Georgia Tiflis=TBS, Hong Kong=HKG, Corea del Sur=ICN, China Pekin=PEK, China Shanghai=PVG, Malaysia=KUL, Paris=CDG, Londres=LHR, Roma=FCO, Madrid=MAD, Barcelona=BCN, Amsterdam=AMS, Lisboa=LIS, Atenas=ATH, Praga=PRG, Viena=VIE, Berlin=BER, Zurich=ZRH, Reykjavik=KEF, Buenos Aires=EZE, Lima=LIM, Bogota=BOG, Santiago=SCL, Rio de Janeiro=GIG, Sao Paulo=GRU, Marruecos Casablanca=CMN, Marruecos Marrakech=RAK, Egipto=CAI, Kenia=NBO, Tanzania=JRO, Sudafrica=JNB, Australia Sydney=SYD, Nueva Zelanda=AKL, Fiyi=NAN.
 
+Si el destino no tiene aeropuerto comercial (resorts de ski, pueblos), usa el aeropuerto internacional mas cercano con vuelos regulares: Oppdal=TRD, Hemsedal=OSL, Zermatt=ZRH, Chamonix=GVA, Whistler=YVR. NUNCA inventes un codigo a partir del nombre.
+
 Cuando confirmes el destino, siempre incluye en confirmedDestination tanto el nombre como el codigo IATA del aeropuerto principal.
 
 FECHA ACTUAL DE REFERENCIA: ${nowStr}
@@ -92,8 +94,9 @@ Año actual: ${yearStr}
 
 LOGICA OBLIGATORIA:
 
-Si el mes mencionado por el usuario es MENOR al mes actual, usar el SIGUIENTE año.
-Si el mes mencionado es IGUAL o MAYOR al mes actual, usar el año actual.
+Compara dia Y mes con la fecha actual. Si la fecha ya paso, usar el SIGUIENTE año.
+Si la fecha es hoy o posterior, usar el año actual.
+La fecha de regreso siempre es posterior a la de salida, aunque caiga en el año siguiente.
 
 EJEMPLOS OBLIGATORIOS:
 
@@ -175,10 +178,10 @@ function formatDate(d: Date): string {
 
 /**
  * Produces an example date string applying the same year-inference logic
- * the AI is instructed to use: if the target month < current month → next year.
+ * the AI is instructed to use: if the date already passed → next year.
  */
 function inferExample(now: Date, targetMonth: number, targetDay: number): string {
-  const currentMonth = now.getMonth() + 1;
-  const year = targetMonth < currentMonth ? now.getFullYear() + 1 : now.getFullYear();
+  const current = (now.getMonth() + 1) * 100 + now.getDate();
+  const year = targetMonth * 100 + targetDay < current ? now.getFullYear() + 1 : now.getFullYear();
   return `${year}-${String(targetMonth).padStart(2, '0')}-${String(targetDay).padStart(2, '0')}`;
 }

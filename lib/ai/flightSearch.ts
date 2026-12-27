@@ -18,6 +18,14 @@ export class FlightParamError extends Error {
   }
 }
 
+/** El buscador respondió con un error. `unavailable`: clave o cuota; reintentar no ayuda. */
+export class FlightServiceError extends Error {
+  constructor(message: string, readonly unavailable: boolean) {
+    super(message);
+    this.name = 'FlightServiceError';
+  }
+}
+
 function validateFlightParams(state: ConversationState): void {
   if (!state.confirmedDestination) {
     throw new FlightParamError('No hay destino confirmado para buscar vuelos.');
@@ -69,9 +77,12 @@ interface SerpLayover {
   overnight?: boolean;
 }
 
-async function fetchFromSerpApi(state: ConversationState): Promise<SerpApiResponse> {
+async function fetchFromSerpApi(
+  state: ConversationState,
+  timeout: number
+): Promise<SerpApiResponse> {
   const apiKey = process.env.SERPAPI_KEY;
-  if (!apiKey) throw new Error('SERPAPI_KEY no configurada.');
+  if (!apiKey) throw new FlightServiceError('SERPAPI_KEY no configurada.', true);
 
   // Build params — only include return_date when tripType === 1 (round trip)
   const params: Record<string, string> = {
@@ -93,12 +104,24 @@ async function fetchFromSerpApi(state: ConversationState): Promise<SerpApiRespon
     params.return_date = state.returnDate;
   }
 
-  const { data } = await axios.get<SerpApiResponse>('https://serpapi.com/search.json', {
-    params,
-    timeout: 25000,
-  });
-
-  return data;
+  try {
+    const { data } = await axios.get<SerpApiResponse>('https://serpapi.com/search.json', {
+      params,
+      timeout,
+    });
+    return data;
+  } catch (err) {
+    // El error de axios incluye la URL con la api_key: solo se conserva lo necesario.
+    const { response, message } = err as {
+      response?: { status?: number; data?: { error?: string } };
+      message?: string;
+    };
+    const status = response?.status;
+    throw new FlightServiceError(
+      status ? `${status}: ${response?.data?.error ?? 'sin detalle'}` : message ?? 'sin respuesta',
+      status === 401 || status === 403 || status === 429
+    );
+  }
 }
 
 // ── Flight processor ──────────────────────────────────────────────────────────
@@ -220,8 +243,11 @@ function processFlights(
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
-export async function searchFlights(state: ConversationState): Promise<FlightSearchResult> {
+export async function searchFlights(
+  state: ConversationState,
+  timeout = 25000
+): Promise<FlightSearchResult> {
   validateFlightParams(state);
-  const data = await fetchFromSerpApi(state);
+  const data = await fetchFromSerpApi(state, timeout);
   return processFlights(data, state);
 }
