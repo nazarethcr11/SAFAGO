@@ -147,4 +147,26 @@ describe('foto y ubicación de los destinos', () => {
     expect(r.conversationState?.shortlistedDestinations[0]).toMatchObject(expected);
     expect(r.conversationState?.confirmedDestination).toMatchObject(expected);
   });
+
+  it('no muestra destinos que Wikipedia no conoce', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'prueba');
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => ({
+      ok: true,
+      json: async () => ({
+        query: { pages: input.includes('commons') ? [] : [{ title: 'Oppdal', coordinates: [{ lat: 62.59, lon: 9.69 }] }] },
+      }),
+    })));
+    const recommend = (...names: string[]) =>
+      reply({ type: 'destinations', content: 'Mira', recommendations: names.map((name) => ({ name, country: 'Noruega' })) });
+
+    recommend('Oppdal', 'Isla de vacaciones');
+    const some = await runConversationPipeline('recomiéndame', base, []);
+    expect(some.recommendations?.map((r) => r.name)).toEqual(['Oppdal']);
+    expect(some.conversationState?.shortlistedDestinations).toHaveLength(1);
+
+    recommend('Isla de vacaciones');
+    const none = await runConversationPipeline('recomiéndame', base, []);
+    expect(none).toMatchObject({ type: 'text', recommendations: [] });
+    expect(none.content).toContain('No pude confirmar');
+  });
 });

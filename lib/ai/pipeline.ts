@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import { ConversationState, ChatResponse, MessageHistoryItem } from '@/types';
+import { ConversationState, ChatResponse, Destination, MessageHistoryItem } from '@/types';
 import { buildSystemPrompt } from './systemPrompt';
 import { infoMessage, parseInfoRequest } from '@/lib/destinationMessages';
 import { buildDetailsPrompt, findShownDestination, parseDetails } from './destinationDetails';
@@ -101,16 +101,24 @@ async function addPlaceInfo(data: ParsedAiResult): Promise<ParsedAiResult> {
   const { conversationState: state, recommendations } = data;
   const { mainActivity, interestTags } = state.preferences;
   const confirmed = state.confirmedDestination;
-  const complete = await enrichDestinations(
+  const { complete, unknown } = await enrichDestinations(
     confirmed ? [...recommendations, confirmed] : recommendations,
     [mainActivity, ...interestTags].filter(Boolean).join(' ') || null
   );
+  // El modelo a veces recomienda lugares que no existen: no se muestran.
+  const isReal = ({ name }: Destination) => !unknown.has(name);
+  const real = recommendations.filter(isReal);
+  const allInvented = recommendations.length > 0 && real.length === 0;
   return {
     ...data,
-    recommendations: recommendations.map(complete),
+    ...(allInvented && {
+      type: 'text',
+      content: 'No pude confirmar que existan los destinos que iba a recomendarte. ¿Me das algún detalle más, como el país o la actividad que buscas?',
+    }),
+    recommendations: real.map(complete),
     conversationState: {
       ...state,
-      shortlistedDestinations: state.shortlistedDestinations.map(complete),
+      shortlistedDestinations: state.shortlistedDestinations.filter(isReal).map(complete),
       confirmedDestination: confirmed && complete(confirmed),
     },
   };

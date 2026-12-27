@@ -48,7 +48,7 @@ describe('lookupPlaces', () => {
 
   it('devuelve foto, autor, licencia y ubicación', async () => {
     serve({ es: [page('Oppdal', { pageimage: 'Oppdal_view.jpg' })], photos: [photo('Oppdal view.jpg')] });
-    expect((await lookupPlaces(oppdal, null)).get('Oppdal')).toEqual({
+    expect((await lookupPlaces(oppdal, null)).found.get('Oppdal')).toEqual({
       imageUrl: 'https://upload.wikimedia.org/Oppdal view.jpg',
       imageCredit: 'Ana · CC BY-SA 4.0',
       imageLink: 'https://commons.wikimedia.org/Oppdal view.jpg',
@@ -61,7 +61,7 @@ describe('lookupPlaces', () => {
       es: [page('Oppdal', { pageimage: 'Oppdal_map.jpg', images: [{ title: 'Archivo:Oppdal coat.jpg' }, { title: 'Archivo:Oppdal tower.jpg' }, { title: 'Archivo:Oppdal lake.jpg' }] })],
       photos: [photo('Oppdal map.jpg'), photo('Oppdal coat.jpg'), photo('Oppdal tower.jpg', 900, 1600), photo('Oppdal lake.jpg')],
     });
-    expect((await lookupPlaces(oppdal, null)).get('Oppdal')?.imageUrl).toContain('Oppdal lake.jpg');
+    expect((await lookupPlaces(oppdal, null)).found.get('Oppdal')?.imageUrl).toContain('Oppdal lake.jpg');
   });
 
   it('para esquiar prefiere una foto de nieve', async () => {
@@ -70,7 +70,7 @@ describe('lookupPlaces', () => {
       category: ['Oppdal skifer.jpg', 'Oppdal ski slope.jpg'],
       photos: [photo('Oppdal view.jpg'), photo('Oppdal ski slope.jpg'), photo('Oppdal skifer.jpg')],
     });
-    expect((await lookupPlaces(oppdal, 'skiing')).get('Oppdal')?.imageUrl).toContain('Oppdal ski slope.jpg');
+    expect((await lookupPlaces(oppdal, 'skiing')).found.get('Oppdal')?.imageUrl).toContain('Oppdal ski slope.jpg');
   });
 
   it('si no se puede leer la categoría, queda la del artículo', async () => {
@@ -78,7 +78,7 @@ describe('lookupPlaces', () => {
     const normal = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (url: string, init: unknown) =>
       url.includes('cmtitle') ? json({ error: { code: 'too-busy' } }) : normal(url, init));
-    expect((await lookupPlaces(oppdal, 'skiing')).get('Oppdal')?.imageUrl).toContain('Oppdal view.jpg');
+    expect((await lookupPlaces(oppdal, 'skiing')).found.get('Oppdal')?.imageUrl).toContain('Oppdal view.jpg');
   });
 
   it('no repite la misma foto en dos destinos', async () => {
@@ -86,8 +86,32 @@ describe('lookupPlaces', () => {
       es: [page('Oppdal', { pageimage: 'Slope.jpg' }), page('Geilo', { pageimage: 'Slope.jpg' })],
       photos: [photo('Slope.jpg')],
     });
-    const places = await lookupPlaces([...oppdal, { name: 'Geilo', country: 'Noruega' }], null);
+    const { found: places } = await lookupPlaces([...oppdal, { name: 'Geilo', country: 'Noruega' }], null);
     expect([...places.values()].filter((p) => p.imageUrl)).toHaveLength(1);
+  });
+
+  it('reconoce "Isla de Barbados" como Barbados', async () => {
+    serve({ es: [page('Barbados', { pageimage: 'Barbados.jpg' })], photos: [photo('Barbados.jpg')] });
+    const { found } = await lookupPlaces([{ name: 'Isla de Barbados', country: 'Barbados' }], null);
+    expect(found.get('Isla de Barbados')?.imageUrl).toContain('Barbados.jpg');
+  });
+
+  it('encuentra títulos que solo cambian en palabras genéricas, no otros parecidos', async () => {
+    serve({ es: [page('Museo Tayrona'), page('Parque nacional natural Tayrona', { pageimage: 'Tayrona.jpg' })], photos: [photo('Tayrona.jpg')] });
+    const { found, unknown } = await lookupPlaces(
+      [{ name: 'Parque Nacional Tayrona', country: 'Colombia' }, { name: 'Parque Nacional Cahuachi', country: 'Perú' }], null);
+    expect(found.get('Parque Nacional Tayrona')?.imageUrl).toContain('Tayrona.jpg');
+    expect([...unknown]).toEqual(['Parque Nacional Cahuachi']);
+  });
+
+  it('no descarta un lugar si Wikipedia tiene algo parecido', async () => {
+    serve({ es: [page('Laponia (Finlandia)')] });
+    expect((await lookupPlaces([{ name: 'Laponia Finlandesa', country: 'Finlandia' }], null)).unknown.size).toBe(0);
+  });
+
+  it('no da por inventado un lugar con artículo sin coordenadas', async () => {
+    serve({ es: [{ title: 'Gran Barrera de Coral' }] });
+    expect((await lookupPlaces([{ name: 'Gran Barrera de Coral', country: 'Australia' }], null)).unknown.size).toBe(0);
   });
 
   it('distingue lugares con el mismo nombre por el país', async () => {
@@ -95,7 +119,7 @@ describe('lookupPlaces', () => {
       es: [page('Granada', { pageimage: 'Alhambra.jpg' }), page('Granada (Nicaragua)', { pageimage: 'Catedral.jpg' })],
       photos: [photo('Alhambra.jpg'), photo('Catedral.jpg')],
     });
-    const places = await lookupPlaces([{ name: 'Granada', country: 'Nicaragua' }], null);
+    const { found: places } = await lookupPlaces([{ name: 'Granada', country: 'Nicaragua' }], null);
     expect(places.get('Granada')?.imageUrl).toContain('Catedral.jpg');
   });
 });
@@ -118,12 +142,17 @@ describe('enrichDestinations', () => {
 
   it('sin red, la tarjeta sigue igual y sin foto', async () => {
     fetchMock.mockRejectedValue(new Error('sin red'));
-    expect((await enrichDestinations([card], null))(card)).toEqual(card);
+    expect((await enrichDestinations([card], null)).complete(card)).toEqual(card);
+  });
+
+  it('un fallo de red no convierte un destino en inventado', async () => {
+    fetchMock.mockRejectedValue(new Error('sin red'));
+    expect((await enrichDestinations([card], null)).unknown.size).toBe(0);
   });
 
   it('no vuelve a buscar lo que ya se encontró', async () => {
     const known = { ...card, coordinates: OPPDAL, imageUrl: 'https://upload.wikimedia.org/a.jpg' };
-    expect((await enrichDestinations([known], null))(known)).toEqual(known);
+    expect((await enrichDestinations([known], null)).complete(known)).toEqual(known);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -51,7 +51,7 @@ const MAX_PARALLEL = 3;
 
 /** Los artículos mezclan paisajes con mapas, escudos, retratos o grabados antiguos. */
 const NOT_A_VIEW =
-  /(?<![a-z])(maps?|mapa|kart|logo|flag|bandera|coat|escudo|kommune|montage|collage|locat\w*|plan|diagram|poster|stamps?|sign|iss\d*|satellit\w*|aerodrome|airport|station|stasjon|bahnhof|portrait|medal|team|relief|chart|graph|bus|metro|tram|train|hospital|school|stadium|estadio|statue|president\w*|minister|census|topograph\w*|icon|symbol|seal|banknote|coin|manifestaci\w*|protest)(?![a-z])/i;
+  /(?<![a-z])(maps?|mapa|kart|logo|flag|bandera|coat|escudo|kommune|montage|collage|locat\w*|plan|diagram|poster|stamps?|sign|iss\d*|satellit\w*|aerodrome|airport|station|stasjon|bahnhof|portrait|medal|team|relief|chart|graph|(?:mini|midi|auto)?bus(?:es)?|taxi|metro|tram|train|hospital|school|stadium|estadio|statue|president\w*|minister|census|topograph\w*|icon|symbol|seal|banknote|coin|manifestaci\w*|protest)(?![a-z])/i;
 const OLD_YEAR = /(?<!\d)(1[0-8]\d\d|19[0-6]\d)(?!\d)/;
 
 /**
@@ -112,8 +112,25 @@ async function fetchPages(lang: 'es' | 'en', titles: string[]): Promise<Map<stri
 const isPlace = (page?: WikiPage): page is WikiPage =>
   Boolean(page && !page.missing && !page.pageprops && page.coordinates?.length);
 
+/** El artículo existe, aunque no tenga coordenadas o el nombre sea ambiguo. */
+const exists = (page?: WikiPage): boolean => Boolean(page && !page.missing);
+
+/** "Isla de Barbados" es "Barbados" en Wikipedia: se quita lo que solo describe el tipo de lugar. */
+const GENERIC_PREFIX = /^(islas?|parque nacional( natural)?) (de )?(la |las |los |el |del )?/i;
+const GENERIC_WORDS = /^(islas?|islands?|parques?|nacional|natural|national|park|de|del|la|las|los|el|the|of)$/;
+const coreName = (name: string): string => {
+  const core = name.replace(GENERIC_PREFIX, '');
+  return core.charAt(0).toUpperCase() + core.slice(1);
+};
+const coreWords = (name: string): string =>
+  normalizeName(name.replace(/\(.*\)/, '')).split(' ').filter((w) => !GENERIC_WORDS.test(w)).sort().join(' ');
+
 /** Para nombres ambiguos o que no coinciden con un título. */
-async function searchTitle(lang: 'es' | 'en', name: string, country: string): Promise<string | null> {
+async function searchTitle(
+  lang: 'es' | 'en',
+  name: string,
+  country: string
+): Promise<{ title?: string; related: boolean }> {
   const data = await fetchOpenData<WikiResponse>(
     `https://${lang}.wikipedia.org/w/api.php`,
     {
@@ -124,9 +141,16 @@ async function searchTitle(lang: 'es' | 'en', name: string, country: string): Pr
     TIMEOUT_MS
   );
   const wanted = normalizeName(name);
-  return (data.query?.pages ?? [])
-    .sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
-    .find((page) => isPlace(page) && normalizeName(page.title).startsWith(wanted))?.title ?? null;
+  const core = coreWords(name);
+  const results = (data.query?.pages ?? []).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  const pages = results.filter(isPlace);
+  const match =
+    pages.find((page) => normalizeName(page.title).startsWith(wanted)) ??
+    pages.find((page) => core && coreWords(page.title) === core);
+  // "Laponia finlandesa" no coincide con "Laponia (Finlandia)", pero indica que el lugar existe.
+  const words = core.split(' ').filter((word) => word.length > 4);
+  const related = results.some((page) => coreWords(page.title).split(' ').some((word) => words.includes(word)));
+  return { title: match?.title, related };
 }
 
 // ── Elección de la foto ───────────────────────────────────────────────────────
@@ -215,18 +239,30 @@ async function activityFiles(category: string, name: string, words: RegExp): Pro
 
 // ── API pública ───────────────────────────────────────────────────────────────
 
-/** Busca en Wikipedia la foto y la ubicación de cada destino, sea cual sea. */
+export interface PlaceLookup {
+  found: Map<string, PlaceInfo>;
+  /** Nombres sin nada parecido en Wikipedia: seguramente no existen. Un fallo de red no cuenta. */
+  unknown: Set<string>;
+}
+
+/**
+ * Busca en Wikipedia la foto y la ubicación de cada destino, sea cual sea.
+ * Rellena `result` a medida que avanza, para aprovechar lo que haya si se acaba el tiempo.
+ */
 export async function lookupPlaces(
   places: { name: string; country: string }[],
-  activity: string | null
-): Promise<Map<string, PlaceInfo>> {
-  const found = new Map<string, PlaceInfo>();
-  if (!places.length) return found;
+  activity: string | null,
+  result: PlaceLookup = { found: new Map(), unknown: new Set() }
+): Promise<PlaceLookup> {
+  const { found, unknown } = result;
+  if (!places.length) return result;
 
   // "Granada (Nicaragua)" antes que "Granada": distingue lugares con el mismo nombre.
-  const variants = ({ name, country }: { name: string; country: string }) =>
+  const fullNames = ({ name, country }: { name: string; country: string }) =>
     country ? [`${name} (${country})`, name] : [name];
-  const spanish = await fetchPages('es', places.flatMap(variants));
+  const variants = (place: { name: string; country: string }) =>
+    [...new Set([...fullNames(place), coreName(place.name)])];
+  const spanish = await fetchPages('es', [...new Set(places.flatMap(variants))]);
   const pageOf = new Map<string, WikiPage>();
   for (const place of places) {
     const page = variants(place).map((title) => spanish.get(title)).find(isPlace);
@@ -235,25 +271,36 @@ export async function lookupPlaces(
 
   // Algunos lugares pequeños solo tienen artículo en inglés.
   let pending = places.filter((place) => !pageOf.has(place.name));
+  const named = new Set(pending.filter((p) => fullNames(p).some((t) => exists(spanish.get(t)))).map((p) => p.name));
   if (pending.length) {
-    const direct = await fetchPages('en', pending.map((place) => place.name));
+    const direct = await fetchPages('en', [...new Set(pending.flatMap(({ name }) => [name, coreName(name)]))]);
     pending = pending.filter(({ name }) => {
-      const page = direct.get(name);
-      if (!isPlace(page)) return true;
+      const page = [name, coreName(name)].map((title) => direct.get(title)).find(isPlace);
+      if (exists(direct.get(name))) named.add(name);
+      if (!page) return true;
       pageOf.set(name, page);
       return false;
     });
   }
-  for (const { name, country } of pending) {
-    // El país está en español: en la versión inglesa se busca solo el nombre.
-    for (const [lang, extra] of [['es', country], ['en', '']] as const) {
-      const title = await searchTitle(lang, name, extra);
-      const page = title && (await fetchPages(lang, [title])).get(title);
-      if (page) {
-        pageOf.set(name, page);
-        break;
+  const search = async ({ name, country }: { name: string; country: string }) => {
+    try {
+      // El país está en español: en la versión inglesa se busca solo el nombre.
+      for (const [lang, extra] of [['es', country], ['en', '']] as const) {
+        const { title, related } = await searchTitle(lang, name, extra);
+        if (related) named.add(name);
+        const page = title && (await fetchPages(lang, [title])).get(title);
+        if (page) {
+          pageOf.set(name, page);
+          return;
+        }
       }
+      if (!named.has(name)) unknown.add(name);
+    } catch (err) {
+      logError(err);
     }
+  };
+  for (let i = 0; i < pending.length; i += MAX_PARALLEL) {
+    await Promise.all(pending.slice(i, i + MAX_PARALLEL).map(search));
   }
   pageOf.forEach((page, name) => {
     const { lat, lon } = page.coordinates![0];
@@ -295,7 +342,7 @@ export async function lookupPlaces(
   } catch (err) {
     logError(err);
   }
-  return found;
+  return result;
 }
 
 /** Tope para todas las consultas juntas: la respuesta del chat no espera más por una foto. */
@@ -305,15 +352,15 @@ const LOOKUP_BUDGET_MS = 9000;
 export async function enrichDestinations(
   destinations: Destination[],
   activity: string | null
-): Promise<(destination: Destination) => Destination> {
+): Promise<{ complete: (destination: Destination) => Destination; unknown: Set<string> }> {
   const pending = new Map(
     destinations.filter((d) => !d.imageUrl).map((d) => [d.name, { name: d.name, country: d.country }])
   );
-  let info = new Map<string, PlaceInfo>();
+  const result: PlaceLookup = { found: new Map(), unknown: new Set() };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    info = await Promise.race([
-      lookupPlaces([...pending.values()], activity),
+    await Promise.race([
+      lookupPlaces([...pending.values()], activity, result),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error('sin respuesta a tiempo')), LOOKUP_BUDGET_MS);
       }),
@@ -323,7 +370,12 @@ export async function enrichDestinations(
   } finally {
     clearTimeout(timer);
   }
-  return (destination) => ({ ...destination, ...info.get(destination.name) });
+  // Copia: la búsqueda puede seguir en segundo plano después del tope.
+  const found = new Map(result.found);
+  return {
+    complete: (destination) => ({ ...destination, ...found.get(destination.name) }),
+    unknown: new Set(result.unknown),
+  };
 }
 
 export function distanceKm(a: Coordinates, b: Coordinates): number {

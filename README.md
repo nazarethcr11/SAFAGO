@@ -61,6 +61,7 @@ La conversación avanza por fases: descubrir gustos, afinar, elegir destino, fij
 - **Sin listas de destinos.** La app no guarda destinos, fotos ni aeropuertos: todo se consulta en el momento, así que funciona igual con París que con un pueblo de Noruega.
 - **Aeropuertos comprobados.** Para Oppdal (Noruega), el modelo propuso un código que es de Australia. Ahora Wikidata confirma que el aeropuerto está cerca; si no lo está, la app busca los cercanos con más pasajeros, el modelo elige uno y el chat indica la distancia.
 - **Fotos del lugar correcto.** Salen del artículo de Wikipedia de cada destino. Si no hay ninguna adecuada, la tarjeta muestra un dibujo neutro, nunca la foto de otro lugar.
+- **Lugares que existen.** El modelo a veces inventa destinos. Si Wikipedia no tiene nada parecido, la tarjeta no se muestra.
 - **Errores claros.** Si la IA o el buscador fallan, el chat lo dice. No hay respuestas de ejemplo.
 - **Claves en el servidor.** El navegador solo habla con `/api/chat`; las claves de OpenAI y SerpAPI no salen de ahí.
 
